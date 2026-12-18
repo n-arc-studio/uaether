@@ -1,0 +1,51 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.nupkg
+artifacts/
+TestResults/
+coverage/
+
+# Godot
+client/**/.godot/
+client/**/*.imported/
+client/**/*.tmp
+client/export/
+*.pck
+*.exe
+*.x86_64
+*.pck.debug.*
+
+# Web
+web/**/bin/
+web/**/obj/
+web/**/node_modules/
+web/**/wwwroot/dist/
+
+# IDE
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/launch.json
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Secrets / local config — 設定の実体はコミットしない
+config/*.local.*
+*.pem
+*.key
+*.pfx
+secrets/
+appsettings.*.local.json
+
+# Logs
+*.log
+logs/
+
+# Third-party notices は CI で生成するため追跡する
+!THIRD-PARTY-NOTICES.md
