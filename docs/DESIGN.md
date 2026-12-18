@@ -134,11 +134,17 @@ uaether/
 │   ├── Uaether.Diagnostics/           # ServerDiagnostics / /healthz / /metrics
 │   ├── Uaether.Scripting/             # Jint/Lua エンジン + ua.* API + サンドボックス（→ §8.4.12）
 │   ├── Uaether.L10n/                  # リソース読込、ICU、フォールバック鎖、LocalizedText 解決（→ §12.7）
+│   ├── Uaether.Transforms/            # データ変換パイプライン（→ §4.6）
+│   ├── Uaether.Fleet/                 # 統合管理：台帳・死活・ロールアウト（→ §5.6）
+│   ├── Uaether.Fleet.Relay/           # ゲートウェイ集約・中継（大規模用）
 │   ├── Uaether.Backup/                # IBackupService（整合スナップショット・DR）
 │   ├── Uaether.Web/                   # 組み込み Web 管理コンソール + REST
 │   ├── Uaether.Cli/                   # uaether-cli
 │   └── Uaether.Drivers.Plugin.Sdk/    # ドライバ開発用 SDK（インターフェースのみ）
 ├── plugins/                           # 外部ドライバ（動的ロード・製品外配布）
+│   ├── drivers/                       # スクリプトドライバ（→ §6.6）
+│   │   ├── heat_treater.js
+│   │   └── heat-treater.yaml          # 宣言 + ConfigSchema
 │   └── native/                        # ネイティブ依存（win-x64 / linux-x64）
 ├── client/
 │   └── UaetherGodot/                  # Godot 4 (.NET / C#) プロジェクト
@@ -148,6 +154,7 @@ uaether/
 │       │   ├── Network/               # gRPC/WebSocket クライアント
 │       │   ├── AddressSpaceEditor/
 │       │   ├── DigitalTwin/           # glTF ロード、状態連動
+│       │   ├── Fleet/                 # 統合管理（→ §5.6）
 │       │   ├── ConfigUI/
 │       │   └── Platform/              # IPlatformServices 実装
 │       │       ├── Windows/
@@ -378,6 +385,370 @@ public sealed record ImportResult
 - `XmlReaderSettings.DtdProcessing = DtdProcessing.Prohibit`（外部エンティティ無効化）
 - インポートサイズ上限（既定 50 MB、設定可能）
 - 読み取り専用ストリームで受け取り、適用は明示的な承認操作を要求
+
+### 4.5 構造体・配列ノード
+
+現場のデータは「温度 1 点」ではなく **レシピ構造体・アラーム配列・多軸座標** の形で
+出てくる。OPC UA の構造体型を第一級で扱い、**ネスト（構造体の構造体、構造体配列、
+配列の配列）**を可能な限りサポートする。
+
+#### 4.5.1 型定義
+
+NodeSet2 の `DataType` + `DataTypeEncoding` に準拠し、uaether は XML で宣言的に書ける。
+
+```xml
+<uaether:Types>
+
+  <!-- 基本構造体 -->
+  <uaether:StructureType Name="RecipeType"
+                         DefaultEncoding="Binary"
+                         Version="1.2">
+    <Field Name="RecipeId"   DataType="String"  />
+    <Field Name="TargetTemp" DataType="Double"  />
+    <Field Name="Speed"      DataType="Double"  />
+    <Field Name="Limits"     DataType="uaether:LimitType" />   <!-- 構造体の構造体 -->
+    <Field Name="Zones"      DataType="Double"  ValueRank="1" ArrayDimensions="4" />
+  </uaether:StructureType>
+
+  <uaether:StructureType Name="LimitType">
+    <Field Name="Low"  DataType="Double" />
+    <Field Name="High" DataType="Double" />
+  </uaether:StructureType>
+
+  <!-- 構造体配列の要素型にもなる -->
+  <uaether:StructureType Name="AlarmEntryType">
+    <Field Name="AlarmId"   DataType="UInt32" />
+    <Field Name="Message"   DataType="String" />
+    <Field Name="Severity"  DataType="UInt16" />
+    <Field Name="Timestamp" DataType="DateTime" />
+  </uaether:StructureType>
+
+  <!-- 構造体配列そのものを型として宣言（ValueRank を型に持たせる） -->
+  <uaether:StructureType Name="AlarmListType"
+                         BaseType="uaether:AlarmEntryType"
+                         ValueRank="1" ArrayDimensions="0" />   <!-- 0 = 可変長 -->
+
+</uaether:Types>
+```
+
+| 属性 | 意味 |
+|---|---|
+| `ValueRank` | `-1`=不明、`-2`=Variant、`0`=配列でない、`1..n`=次元数 |
+| `ArrayDimensions` | 各次元の長さ。`0` は可変長（実行時に解決） |
+| `DefaultEncoding` | `Binary` / `Xml` / `Json`。**既定 Binary**（UA クライアント互換）。`Json` は Web UI・履歴保存用に併存生成 |
+| `Version` | `NodeVersion` に反映。構造体定義の変更を追跡し、クライアントの再読込を促す |
+| `BaseType` | 継承ではなく**要素型参照**（配列型を型として名前付けする用途） |
+
+#### 4.5.2 対応するネストの範囲
+
+| ケース | 対応 | 備考 |
+|---|---|---|
+| 構造体 | ○ | 任意のフィールド数 |
+| 固定長配列（1 次元） | ○ | `ArrayDimensions="4"` |
+| 可変長配列 | ○ | `ArrayDimensions="0"`。実行時に長さを解決し、`ArrayDimensions` 変数で公開 |
+| 多次元配列 | ○ | `ValueRank="2" ArrayDimensions="3,4"`。UA の行優先（row-major） |
+| **構造体の構造体** | ○ | 深さ制限まで（下記） |
+| **構造体配列** | ○ | `AlarmEntryType[]`。要素ごとに部分参照可 |
+| **構造体の構造体配列** | ○ | `Recipe.Limits[]` のように中間をたどる |
+| **配列の配列** | ○ | `ValueRank="2"` として平坦化。ジャグ配列は**非対応**（UA は矩形配列のみ） |
+| Variant（型不明） | △ | `ValueRank="-2"` を受け取るが、**スクリプト・メソッド引数専用**。ノードの通常値には非推奨 |
+| Union / Enum | ○ | Enum は `EnumType`（`EnumField` 一覧）で表現。Union は構造体 + `UnionField` で表現 |
+| 循環参照 | **×** | 検知してインポート拒否（型解決不能になるため） |
+
+**深さ・サイズのガードレール**（設定で変更可）
+
+| 項目 | 既定 | 理由 |
+|---|---|---|
+| 構造体ネストの深さ | 8 | 循環に近い定義・誤設定の暴走防止 |
+| 1 構造体のフィールド数 | 256 | ノード爆発防止 |
+| 配列の 1 次元の長さ | 10,000 | 展開モード時のノード数 |
+| 1 ノードの総要素数（次元積） | 100,000 | メモリ・購読負荷 |
+| 構造体バイナリサイズ | 1 MB | UA メッセージサイズ制限と整合 |
+
+超過はインポート時にエラー（`ImportDiagnostic`）とし、**暗黙に切り詰めない**。
+
+#### 4.5.3 公開モード：単一ノード / フィールド展開
+
+構造体を「1 ノードでまとめて」出すか「フィールドを個別ノードに展開」するか、
+**両方を同一サーバー内で混在**できる。用途が明確に違うため、排他選択にしない。
+
+| モード | 用途 | 実装 |
+|---|---|---|
+| **A. 単一ノード（Variant）** | 高速・低負荷。UA クライアントが 1 読み取りで全体を得る。履歴保存・スクリプト処理に適する | `DataType=uaether:RecipeType` の Variable 1 個。値は `Variant`（エンコード済みバイナリ） |
+| **B. フィールド展開** | クライアント UI でツリー表示・個別購読・個別書き込み・個別アラーム限界が必要 | 各フィールドを子 Variable ノードとして生成。`HasComponent` で接続 |
+| **C. ハイブリッド** | 親は Variant で高速取得、子は個別購読用（既定） | 親ノード + 子ノード群。**値は 1 箇所で更新し、親 Variant と子ノードの両方に伝播** |
+
+**モード C の一貫性規則**
+
+- 更新は**常に親の構造体値を原典**とし、子ノードへ差分伝播する（子から親へ再組み立てしない）
+- 子ノードへの書き込みは「親の該当フィールドを変更して親ごと書き込み」に変換し、
+  **アトミックに 1 回で設備へ送出**（部分書き込みで設備側が不整合状態にならない）
+- 配列要素の子ノードは `ns=1;i=2001[0]` のように**添字付き BrowseName** を持つ
+- **ノード ID の安定性**：配列長が変わると子ノードが増減するが、既存要素の NodeId は
+  変わらない（`NodeIdMap` に `SymbolicName + index` で永続化、→ §4.1.1）
+
+#### 4.5.4 ドライバとの対応
+
+構造体を「1 ブロック連続読み」で取れるか「フィールドごとに別アドレス」かは設備依存。
+
+```xml
+<!-- ケース 1: 連続メモリを 1 回で読み、構造体へデコード -->
+<uaether:Node NodeId="ns=1;i=3001" BrowseName="1:CurrentRecipe" NodeClass="Variable"
+              DataType="uaether:RecipeType" ValueRank="-2">
+  <uaether:DriverMapping DeviceId="plc-s7-001"
+                         Address="DB200.DBX0.0"
+                         Layout="s7:DB200"          <!-- 構造体レイアウト参照 -->
+                         ByteOrder="BigEndian"
+                         Decode="uaether:RecipeType" />
+</uaether:Node>
+
+<!-- ケース 2: フィールドごとに別アドレス（展開モード B） -->
+<uaether:Node NodeId="ns=1;i=3002" BrowseName="1:AlarmList" NodeClass="Variable"
+              DataType="uaether:AlarmEntryType" ValueRank="1" ArrayDimensions="0">
+  <uaether:DriverMapping DeviceId="plc-modbus-001"
+                         RegisterType="Holding" Address="40100"
+                         ElementStride="10"          <!-- 1 要素あたり 10 レジスタ -->
+                         CountAddress="40099"        <!-- 要素数の実体 -->
+                         Decode="uaether:AlarmEntryType" />
+</uaether:Node>
+```
+
+| 属性 | 意味 |
+|---|---|
+| `Layout` | ドライバ側の構造体レイアウト識別子（S7 の DB 定義、MC のデバイスブロック等） |
+| `Decode` | uaether 構造体型へのデコード規則。`uaether:StructureType` を参照 |
+| `ByteOrder` | `BigEndian` / `LittleEndian` / `Mixed`（三菱 MC の 16bit 対等など） |
+| `ElementStride` | 配列の 1 要素あたりのサイズ（レジスタ数 / バイト数） |
+| `CountAddress` | 配列長の実体アドレス（可変長配列） |
+| `Packing` | メンバアライメント（`None` / `Natural` / `Packed`）。C 構造体由来の設備に必須 |
+
+**デコードの原則**：構造体のバイト列 ⇔ 型変換は **`Uaether.Core` の共通
+`IBinaryLayout`** で 1 箇所に実装する。ドライバごとに手書きしない
+（エンディアン・アライメントのバグを構造的に防ぐ）。スクリプトの `ua.unpack` も
+**同じレイアウト定義**を使う（→ §8.4.12.3）。
+
+#### 4.5.5 クライアント・履歴・スクリプトへの影響
+
+| 対象 | 方針 |
+|---|---|
+| Godot / Web UI | ツリーで展開表示。構造体ノードは**折り畳み + 検索**。配列は仮想化スクロール（10 万要素でも UI を壊さない）。編集は JSON エディタとフォームの両対応 |
+| 書き込み UI | 構造体全体を**検証してから 1 回で送信**。途中フィールドの誤りで部分適用にならない |
+| 履歴（§8.4.4） | 構造体値は **JSON + バイナリの併存**で保存（JSON は検索・可読、バイナリは容量）。`ReadRaw` は JSON、内部処理はバイナリ |
+| 履歴の ReadProcessed | 構造体の**数値フィールドを指定して集約**（`Recipe.Speed` の平均等）。文字列フィールドは集約不可 |
+| スクリプト | `ua.read` は **JS オブジェクトへデコード済み**で返す（`v.Limits.High`）。`ua.write` もオブジェクトを受け取りエンコード |
+| メソッド引数 | 構造体・構造体配列を引数にできる（`Arguments` の `DataType` に型参照）。クライアントは JSON で渡す |
+| イベント | イベントフィールドに構造体を置ける（`SelectClauses` でフィールド指定） |
+| 3D 連動 | 構造体の特定フィールドを `uaether:StateMapping` にマップ可（`Recipe.Speed` 等） |
+
+#### 4.5.6 制約と落とし穴（明示的に決める）
+
+| 論点 | 決定 |
+|---|---|
+| 配列の**要素追加** | 可変長配列の長さは**設備側が決定**。uaether は追従し、UI からの要素追加は「設備が受け付ける場合のみ」許可 |
+| 空配列 | 長さ 0 を正当な値として扱う。品質は `Good`（欠測ではない） |
+| 構造体の一部が読めない | **全体を `Bad` にせず**、読めたフィールドは保持、読めないフィールドは `BadDataUnavailable` + 部分品質を伝播 |
+| 型定義の変更 | `NodeVersion` を上げ、**既存 NodeId は維持**。互換性のない変更（フィールド削除）はマイナーバージョンで警告 + 監査 |
+| 巨大配列の購読 | 要素ごとの MonitoredItem 展開を**禁止**（1000 要素超は親 Variant のみ購読可） |
+| 文字列長 | `String` は既定 1024 文字上限（設定可）。設備側の固定長文字列は NUL 除去 + トリム |
+
+### 4.6 データ変換パイプライン（Value Transform）
+
+設備から取り出した値は、**そのままでは使えない**のが現場の常态である。
+「10 進で返るが実際は 1/100」「`"R"` が運転、`"S"` が停止」「先頭に NUL が付く」
+「BCD」「符号ビットが逆」「単位が mm ですが表示は m」。
+
+**ノード単位でユーザーが自由にデータ加工を定義できる**仕組みを、アドレス空間の
+第一級機能として持つ。
+
+#### 4.6.1 適用対象と原則
+
+| 項目 | 規則 |
+|---|---|
+| **対象** | **`NodeClass="Variable"` のみ**。Object / Method / Type / Reference には適用不可。XSD と検証器で**強制**し、違反はインポートエラー（`TRANSFORM_ON_NON_VARIABLE`） |
+| 位置 | **ドライバ ⇔ アドレス空間の間**。ドライバは生の値を返すだけ、UA クライアントには変換後の値が見える |
+| 順序 | **宣言順に直列実行**（パイプライン）。上書きではなく各段が次の段へ渡す |
+| 方向 | `Inbound`（設備→UA）/ `Outbound`（UA→設備）/ `Both`。**Outbound は暗黙の逆変換を作らない**（下記 4.6.4） |
+| 反映 | 設定変更は**ホット反映**（サーバー再起動・設備再接続不要）。監査対象 |
+| 失敗 | 1 段で失敗したら**その読み取りを `Bad` にして品質を伝播**し、**直前の有効値を保持**（暴値を流さない） |
+| 空パイプライン | 何もしない（恒等変換）。**既定は変換なし** — 隠れた加工をしないことが安全 |
+
+#### 4.6.2 XML 定義
+
+```xml
+<uaether:Node NodeId="ns=1;i=1002" BrowseName="1:Temp" NodeClass="Variable"
+              DataType="Double" AccessLevel="CurrentRead|CurrentWrite">
+
+  <uaether:DriverMapping DeviceId="plc-modbus-001"
+                         RegisterType="Holding" Address="40001"
+                         DataType="Int16" />
+
+  <!-- 変換パイプライン（宣言順に実行） -->
+  <uaether:Transform Direction="Inbound">
+    <Scale        Factor="0.1" />                       <!-- 小数点 1 桁 -->
+    <Round        Decimals="1" Mode="HalfUp" />
+    <Clamp        Low="-50" High="150" OnViolation="Quality" />
+    <EngineeringUnits Symbol="°C" NamespaceIndex="0" UnitId="20" />
+  </uaether:Transform>
+
+  <uaether:Transform Direction="Outbound">
+    <Scale        Factor="10" />
+    <Round        Decimals="0" Mode="Truncate" />
+    <Clamp        Low="-500" High="1500" OnViolation="Reject" />
+  </uaether:Transform>
+</uaether:Node>
+
+<!-- 文字列変換 -->
+<uaether:Node NodeId="ns=1;i=1020" BrowseName="1:RunStateText" NodeClass="Variable"
+              DataType="String">
+  <uaether:DriverMapping DeviceId="plc-mc-001" Address="D100" DataType="String" />
+  <uaether:Transform Direction="Inbound">
+    <Trim />
+    <Replace      Pattern="&#x00;" With="" />           <!-- NUL 除去 -->
+    <Replace      Pattern="\s+" With=" " Regex="true" />
+    <Case         Mode="Upper" />
+    <Map          Default="不明">
+      <Entry From="R" To="稼働" />
+      <Entry From="S" To="停止" />
+      <Entry From="F" To="故障" />
+    </Map>
+  </uaether:Transform>
+</uaether:Node>
+```
+
+#### 4.6.3 変換ステージ一覧
+
+**数値系**
+
+| ステージ | 属性 | 用途 |
+|---|---|---|
+| `Scale` | `Factor` | **小数点移動**・スケール（`0.1`, `1000`） |
+| `Offset` | `Value` | ゼロ点調整 |
+| `Linear` | `InLow/InHigh/OutLow/OutHigh` | 計装の線形変換（4-20mA → 0-100%） |
+| `Round` | `Decimals`, `Mode`（`HalfUp`/`HalfDown`/`HalfToEven`/`Truncate`/`Ceiling`/`Floor`） | 丸め |
+| `Clamp` | `Low`, `High`, `OnViolation`（`Clamp`/`Quality`/`Reject`） | 範囲制限。**`Quality` は値は保持し品質を `BadOutOfRange` に**（計装の標準挙動） |
+| `Deadband` | `Abs` / `Percent` | 変化検出（→ §8.4.2 と同一機構） |
+| `BitUnpack` | `Bit`, `Mask`, `Shift` | ビット抽出（`W100.03` のような個別ビット） |
+| `BcdDecode` / `BcdEncode` | `Digits` | BCD 値 |
+| `Swap` | `Words` / `Bytes` / `Nibbles` | **エンディアン・語順の修正**（設備側の癖への最終手段） |
+| `Abs` / `Negate` / `Sqrt` / `Log` | — | 簡易演算（流量の差圧補正等） |
+| `UnitConvert` | `From`, `To` | 単位換算（**UA `EngineeringUnits` と連動**。温度・圧力・長さ・流量の既定表 + 拡張） |
+| `EnumMap` | `Default` + `Entry From/To` | 数値 ⇔ 数値/文字列の対応表 |
+
+**文字列系**
+
+| ステージ | 属性 | 用途 |
+|---|---|---|
+| `Trim` | `Chars`（既定空白） | 前後除去 |
+| `Replace` | `Pattern`, `With`, `Regex`, `IgnoreCase`, `Count` | **文字置換**（`Regex="true"` で正規表現） |
+| `RegexExtract` | `Pattern`, `Group`, `OnNoMatch` | 正規表現で抽出（`"TMP=23.5;HUM=60"` から `23.5`） |
+| `Case` | `Upper` / `Lower` / `Title` | 大中小 |
+| `Pad` | `Length`, `Char`, `Side`（`Left`/`Right`） | パディング |
+| `Substring` | `Start`, `Length` | 部分取得 |
+| `Split` / `Join` | `Separator`, `Index` | 分割・結合（`Split` は配列ノードへ） |
+| `Map` | `Default` + `Entry From/To` | **文字列対応表**（`"R"`→`"稼働"`）。`Default` 未指定時は原値 |
+| `Normalize` | `Form`（NFC/NFD） | Unicode 正規化（全角/半角は `FullWidthToHalf`） |
+| `Unescape` | `Format`（`Hex`/`Base64`） | エスケープ解除 |
+| `Truncate` | `MaxLength`, `Ellipsis` | 長さ制限 |
+
+**型・品質・時刻系**
+
+| ステージ | 用途 |
+|---|---|
+| `Cast` | 型変換（`Int16`→`Double`）。**丸め規則を明示**。失敗は `BadInvalidArgument` |
+| `QualityOverride` | 特定条件で品質を上書き（例：値が `0xFFFF` のとき `BadSubstituted`） |
+| `TimestampShift` | `SourceTimestamp` のオフセット補正（設備時計がズレる場合の暫定対策。**恒久対策は §12.2**） |
+| `Filter` | 条件で**更新を破棄**（`When="value == 0"` で無効値を流さない） |
+| `Hold` | 条件まで前回値を保持（`Until="quality == Good"`） |
+| `Aggregate` | 窓平均・最大・最小・カウント（→ §8.4.4 の ReadProcessed と同一実装を共有） |
+| `Script` | **スクリプトステージ**（→ 4.6.5） |
+
+#### 4.6.4 双方向変換の原則
+
+**Outbound は Inbound の自動逆変換にしない。** 理由：
+
+- `Map`（`"R"`→`"稼働"`）の逆は自明だが、`Clamp`・`Round`・`Aggregate` は**不可逆**
+- `Round(Decimals=1)` の逆を自動やると、`23.44` → `23.4` → `234` と**情報損失が二重に**なる
+- 設備への書き込みは**実機動作に直結**するため、暗黙変換は事故源
+
+**規則**
+
+| 規則 | 内容 |
+|---|---|
+| Outbound は**明示宣言必須** | `Direction="Outbound"` が無い Variable は**書き込み不可**（`BadWriteNotPermitted`）。安全側 |
+| 逆変換の整合チェック | 保存時に `read → transform_in → transform_out → read` の往復テストを**自動実行**し、許容誤差（既定 `1e-6`）超過を警告 |
+| 不可逆ステージ | `Round` / `Clamp` / `Aggregate` / `Map`（多対一）を Outbound に置くと**警告 + 承認必須** |
+| 型 | Inbound の出力型と Outbound の入力型が一致しない場合は検証エラー |
+
+#### 4.6.5 スクリプトステージ
+
+宣言ステージで足りない場合のみ、§8.4.12 のエンジンを**同じサンドボックス制約下**で使う。
+
+```xml
+<uaether:Transform Direction="Inbound">
+  <Script Source="transforms/flow_compensation.js" Timeout="5ms" LimitStatements="10000" />
+</uaether:Transform>
+```
+
+```javascript
+// transforms/flow_compensation.js
+// value: 入力値, ctx: { nodeId, device, raw, quality, config, log }
+const dp = value;                       // 差圧 (Pa)
+const rho = ctx.config('fluid_density');
+return Math.sqrt(2 * dp / rho) * 3600;  // 補正流量 (m3/h)
+```
+
+| 項目 | 内容 |
+|---|---|
+| API | `value`（入力）、`ctx.raw`（生値）、`ctx.quality`、`ctx.config(k)`、`ctx.log`、`ua.now()`。**設備通信 API は不提供**（変換は純関数。副作用を持たせない） |
+| サンドボックス | `LimitStatements` 既定 10,000、`Timeout` 既定 5 ms、`LimitMemory` 1 MB。**宣言ステージより厳しい**（全ノードの全更新で通るため） |
+| 禁止 | 設備読み書き、ファイル、ネットワーク、`ua.write`。**純関数でなければならない** |
+| 使わない方がよい場合 | 宣言ステージで表現できるものは**必ず宣言で**（可読性・性能・監査性）。スクリプトは例外用 |
+
+#### 4.6.6 実行時設計
+
+| 項目 | 方針 |
+|---|---|
+| **性能** | パイプラインは**設定時にコンパイル**し、実行時は**デリゲートチェーン**（XML を毎回読まない）。宣言ステージ 1 段あたり **< 100 ns**、スクリプトステージは 5 µs 以内 |
+| **予算** | ノードあたり変換予算（既定 1 ms/更新）。超過は警告イベント + メトリクス（→ §12.1）。スクリプト多用で全体が遅くなるのを防ぐ |
+| **順序の一意性** | 同一ノードに複数 `<Transform>` ブロックを置くと**宣言順**。UI はドラッグで並び替え可能 |
+| **キャッシュ** | 変換後の値を MonitoredItem 用にキャッシュ。**Deadband はパイプライン後に適用**（生値で判定すると暴値が通るため） |
+| **品質伝播** | 各段は品質を変えられる。最終品質は「各段の最悪値」 |
+| **失敗時の保持** | 変換失敗は**前回有効値 + `BadOutOfRange`/`BadInvalidArgument`**。`0` や空文字を流さない |
+| **ヒートマップ** | どの段で失敗したかを診断に表示（`transform.stage.3.failed`） |
+
+#### 4.6.7 履歴・監査・可視化
+
+| 対象 | 方針 |
+|---|---|
+| **履歴保存** | **変換後を既定で保存**。生値も保存するかはノード設定 `KeepRaw="true"`（既定 `false`）。生値は別列（`RawValue`）に保存し、`ReadRaw` の属性で選択可能 |
+| 変換変更の履歴 | **変換定義の変更を監査**（OldConfig / NewConfig / 変更者 / 変更時刻）。変換が変わると過去データの意味が変わるため、**変換バージョンを履歴レコードに記録**し、遡って「いつの変換で表示したか」を再現可能にする |
+| クライアント UI | ノード選択 → **変換エディタ**（ステージ一覧から追加、ドラッグ並び替え、各段のフォーム）。**ライブプレビュー**：現在の生値 → 各段の出力を段階表示（`40001: 235 → Scale → 23.5 → Round → 23.5 → Clamp → 23.5`） |
+| テスト機能 | 「この値を通すとどうなるか」を**任意入力で試せる**（生値入力 → 全段出力）。実設備不要 |
+| 3D 連動 | `uaether:StateMapping` は**変換後の値**を参照する |
+| メトリクス | ノード別変換時間、失敗回数、スクリプト使用数 |
+
+#### 4.6.8 `DriverMapping` の `Scale` / `Offset` との関係
+
+`DriverMapping` に既に `Scale` / `Offset` がある（→ §4.2）。**二重機構を避ける**。
+
+| 決定 | 内容 |
+|---|---|
+| `Scale` / `Offset` は**糖衣** | 内部では先頭に `<Scale>` / `<Offset>` を持つパイプラインとして正規化 |
+| 併記禁止 | `DriverMapping.Scale` と `<Transform><Scale>` を同一ノードで併記すると**検証エラー**（二重適用の事故を防ぐ） |
+| 移行 | 新規は `<Transform>` を推奨。既存設定は自動的に正規化されて動く |
+
+#### 4.6.9 制約と落とし穴
+
+| 論点 | 決定 |
+|---|---|
+| 配列・構造体 | ステージは**要素ごとに適用**。`Split` は配列を生成し、後段は配列全体か要素かを属性で選択 |
+| 型変更 | パイプライン途中で型が変わってよいが、**Variable の `DataType` は最終出力型と一致必須**（不一致は検証エラー） |
+| 正規表現 | **ReDoS 対策**：パターンは保存時に検証（複雑さスコア）、実行は `Timeout` + 入力長上限（既定 4 KB） |
+| 大文字小文字 | `Map` / `EnumMap` は既定**大文字小文字を区別**。`IgnoreCase="true"` で切替 |
+| 文化依存 | 数値パースは**カルチャ非依存**（`InvariantCulture` 固定）。`"1,234.5"` の読みの事故を防ぐ。表示のみ §12.7 のカルチャを使う |
+| 局所語義 | `Map` の `To` に**翻訳文字列を入れない**。表示名は §12.7 の `nodes.<culture>.json`。変換は**意味変換**、翻訳は**表示変換**で分離 |
+| 空変換 | 0 段は正当（恒等）。ただし「変換なし」を明示するため UI には「変換なし」と表示 |
+| 削除 | 変換削除は**書き込み権限 + 承認**を要求（制御ループに効くため） |
 
 ---
 
@@ -648,6 +1019,276 @@ public interface ISceneHost
 | C# 安定性 | .NET 9 エクスポートでメモリリークなし（1 時間稼働） |
 | 日本語表示 | Noto Sans CJK/JP でフォント崩れなし |
 
+### 5.6 統合管理（Fleet Manager）
+
+工場は**複数ゲートウェイ（uaether サーバーインスタンス）の集合**で構成される
+（ライン別、棟別、工場別、エッジ + センター）。1 台ずつ SSH に入って確認・更新する
+運用はスケールしないため、**クライアント側に複数ゲートウェイを横断管理する統合管理機能**を持つ。
+
+#### 5.6.1 配置と役割分担
+
+```
+                    ┌─────────────────────────────────────────┐
+                    │  uaether クライアント（Godot / Web）      │
+                    │  ┌───────────────────────────────────┐  │
+                    │  │ FleetManager                      │  │
+                    │  │  ・ゲートウェイ台帳               │  │
+                    │  │  ・死活・健全性の集約             │  │
+                    │  │  ・更新配信のオーケストレーション │  │
+                    │  │  ・設定配布 / 比較                │  │
+                    │  └───────────────────────────────────┘  │
+                    └───────┬───────────────┬─────────────────┘
+                            │ UA / gRPC     │
+        ┌───────────────────┼───────────────┼──────────────────────┐
+        │                   ▼               ▼                      │
+        │   ┌──────────┐  ┌──────────┐  ┌──────────┐               │
+        │   │ GW-01    │  │ GW-02    │  │ GW-03    │  …            │
+        │   │ ラインA  │  │ ラインB  │  │ 棟2      │               │
+        │   │ UpdateAgt│  │ UpdateAgt│  │ UpdateAgt│               │
+        │   └──────────┘  └──────────┘  └──────────┘               │
+        │        （各 GW は §8.4.9 の UpdateAgent を常駐）          │
+        └──────────────────────────────────────────────────────────┘
+                            ▲
+                            │ マニフェスト + パッケージ（Ed25519 署名）
+                    ┌───────┴────────┐
+                    │ Update Server  │  ← 自社 / 社内ミラー（§8.4.9）
+                    └────────────────┘
+```
+
+**原則：FleetManager はオーケストレーターであり、データの正本を持たない。**
+各ゲートウェイの設定・監査・履歴の正本は**そのゲートウェイ自身**（→ §2.1 設計原則 1）。
+FleetManager は「誰に・何を・どの順で適用するか」だけを管理する。
+
+#### 5.6.2 ゲートウェイ台帳
+
+```json
+// fleet/registry.json（FleetManager 側に保存。Git 管理可）
+{
+  "schemaVersion": 1,
+  "groups": [
+    { "id": "factory-a", "displayName": "第1工場", "channel": "lts",
+      "maintenanceWindow": { "day": "Sun", "start": "02:00", "end": "04:00", "tz": "Asia/Tokyo" } }
+  ],
+  "gateways": [
+    {
+      "id": "gw-line-a01",
+      "displayName": "ラインA 制御盤",
+      "group": "factory-a",
+      "endpoint": "opc.tcp://10.20.1.11:4840",
+      "managementEndpoint": "https://10.20.1.11:5080",
+      "securityPolicy": "Basic256Sha256",
+      "certificateRef": { "thumbprint": "AA..BB", "pin": true },
+      "auth": { "mode": "Certificate", "identityRef": "secret://dpapi/fleet/gw-a01" },
+      "expectedVersion": "1.4.2",
+      "channel": "lts",
+      "tags": ["line-a", "safety-related", "no-remote-write"],
+      "criticality": "High",
+      "connectivity": { "mode": "Pull", "pollInterval": "30s" },
+      "backup": { "enabled": true, "schedule": "daily", "retention": 14 }
+    }
+  ]
+}
+```
+
+| 項目 | 説明 |
+|---|---|
+| `id` | 不変の安定識別子。**表示名変更でも変わらない** |
+| `group` | グループ階層（工場 → 棟 → ライン）。**更新の段階ロールアウト単位** |
+| `expectedVersion` | 期待バージョン。実バージョンとの差分が「未更新」判定 |
+| `channel` | `stable` / `beta` / `lts`（→ §8.4.9）。グループ既定を上書き可 |
+| `criticality` | `High` は更新時に追加承認、`Low` は自動適用の対象 |
+| `connectivity.mode` | **`Pull`（既定）/ `Push`**。下記 5.6.4 |
+| `certificateRef.pin` | **証明書ピンning**。不一致は接続拒否 + 高重要度イベント（MITM 対策） |
+| `tags` | 自由タグ。**検索・一括操作の単位**（`safety-related` は自動更新除外等） |
+
+台帳は **Git で管理**し、`uaether-cli fleet apply -f fleet/` で適用（IaC、→ §12.4）。
+変更は監査対象。
+
+#### 5.6.3 死活・健全性監視
+
+**3 層で確認する。** 1 層だけでは「プロセスは生きているが通信できない」を検知できない。
+
+| 層 | 手段 | 周期 | 検知できること |
+|---|---|---|---|
+| **L1 生存** | TCP 到達性 / `/healthz` | 10 秒 | プロセスが生きているか |
+| **L2 セッション** | UA `CreateSession` + `ServerStatus/StartTime` 読取 | 30 秒 | UA サーバーが応答するか、**再起動したか**（`StartTime` 変化） |
+| **L3 業務健全性** | `ServerDiagnostics` / `SelfDiagnostics`（→ §12.1）+ `/metrics` | 60 秒 | ドライバ切断数、監視項目数、メモリ、バス使用率、**時刻同期ズレ**、監査書庫の增长異常 |
+
+**状態モデル**
+
+```
+Unknown ──→ Online ──→ Degraded ──→ Offline
+              ▲            │            │
+              └────────────┴────────────┘
+                        （復旧）
+```
+
+| 状態 | 条件 |
+|---|---|
+| `Online` | L1〜L3 すべて正常 |
+| `Degraded` | 応答するが警告あり（設備切断あり、メモリ 75% 超、時刻ズレ、バス使用率 80% 超） |
+| `Offline` | L1 または L2 が連続 N 回失敗（既定 3 回） |
+| `Unknown` | 監視対象だが未検証（追加直後、監視ウィンドウ外） |
+| `Maintenance` | 保守ウィンドウ内または保守モード中。**アラーム抑制**（→ §16 検討中） |
+
+**誤検知対策**
+
+| 対策 | 内容 |
+|---|---|
+| **マルチチェック** | L1 失敗だけでは `Offline` にしない。L2/L3 も確認してから判定 |
+| **ヒステリシス** | `Offline` 判定は連続 3 回、`Online` 復帰は 1 回成功で即復帰（現場の不安を減らす） |
+| **タイムアウト段階** | LAN 内 3 秒 / WAN 10 秒 / 衛星・LTE 30 秒。ネットワーク属性で切替 |
+| **再起動と障害の区別** | `StartTime` が変わっていれば「再起動」、変わらなければ「通信断」。運用判断が違う |
+| **原因の提示** | DNS 失敗 / TCP 拒否 / TLS 失敗 / セッション失敗 / 認証失敗 を**明示**（「Offline」だけでは使えない） |
+| **抑制** | 保守ウィンドウ・既知の計画停止は自動でアラーム抑制。手動抑制は**必ず理由入力 + 期限**（無期限抑制を禁止） |
+
+**集約と表示**
+
+- **サマリビュー**：グループ別の Online/Degraded/Offline 数、バージョン分布、未更新台数
+- **マップ/ツリー**：工場 → 棟 → ラインの構造で色分け表示
+- **ドリルダウン**：1 台 → 設備一覧 → ドライバ状態 → 直近イベント・監査
+- **履歴**：死活履歴を FleetManager 側に時系列保存（既定 90 日）。**可用性 % を算出**
+- **通知**：メール / Webhook / **LINE・Teams・Slack**（Webhook で対応）。`criticality=High` は即時、`Low` はまとめ
+
+#### 5.6.4 接続モデル（Pull / Push）
+
+工場ゲートウェイは**ファイアウォール内・NAT 後**に置かれることが多く、
+クライアントが能動接続できないのが実務の制約。
+
+| モード | 内容 | 用途 |
+|---|---|---|
+| **Pull（既定）** | ゲートウェイが FleetManager / Update Server を**自発的にポーリング**（マニフェスト取得、死活報告、メトリクス送信） | セグメント分離された工場 LAN。ゲートウェイ側は**外向き 1 本だけ**開ける |
+| **Push** | FleetManager がゲートウェイへ能動接続（UA / gRPC / `/healthz`） | 同一 LAN、管理ネットワークが開通している場合 |
+| **Hybrid** | 死活は Pull、設定適用は Push | 両方の条件が揃う環境 |
+
+- **Pull の実装**：UpdateAgent（§8.4.9）が既に外向き HTTP を持つ。**同じ経路で死活報告と
+  メトリクスも上げる**（追加の穴を開けない）
+- **中継リレー**：大規模時は **Fleet Relay** を置き、ゲートウェイ群を集約して
+  クライアントへ提示（スケールアウト可能）
+- **オフライン耐性**：FleetManager と切断されたゲートウェイは**ローカルで自律運用**
+  （設定・収集・監査を継続）。再接続時に**差分をまとめて報告**（報告の順序と重複排除）
+
+#### 5.6.5 更新配信のオーケストレーション
+
+§8.4.9 の OTA は**単一ゲートウェイの適用機構**。本節は**複数ゲートウェイへの配布戦略**を担う。
+
+```
+FleetManager
+  1. マニフェスト取得（Update Server）→ 署名検証（Ed25519）→ ローカルキャッシュ
+  2. 対象選定（グループ / タグ / 現在バージョン / 互換性）
+  3. ロールアウト計画生成（段階、ウィンドウ、承認）
+  4. 各ゲートウェイへ適用指示（Pull 型は次ポーリングで取得）
+  5. 進捗収集 → 失敗検知 → 自動停止 → ロールバック
+```
+
+**ロールアウト戦略**
+
+| 戦略 | 内容 |
+|---|---|
+| **Canary（既定）** | 最初に 1 台（`criticality=Low`）→ 健全性確認（既定 30 分）→ グループ 10% → 50% → 全台 |
+| **段階（Staged）** | グループ単位（工場 → 棟 → ライン）で順次 |
+| **一括（All）** | 全台同時。**`criticality=High` を含む場合は追加承認必須** |
+| **手動** | 1 台ずつ承認。保守作業向け |
+
+**自動停止条件（Canary / Staged で既定有効）**
+
+| 条件 | 動作 |
+|---|---|
+| 適用失敗 | その台でロールバック + **ロールアウトを即時停止** |
+| self-check 失敗 | 無条件ロールバック（→ §8.4.9）+ 停止 |
+| 適用後に `Degraded` | 停止して承認要求 |
+| 適用後に設備切断数増加 | 停止（**更新が通信を壊した兆候**） |
+| 適用後に `StartTime` が複数回変化 | 起動ループ → 停止 |
+| 失敗率 > 10% | 停止 |
+
+**配信機能**
+
+| 機能 | 内容 |
+|---|---|
+| **パッケージキャッシュ / ミラー** | FleetManager を**社内ミラー**として機能させられる（→ §8.4.9）。工場 LAN 内で N 台に配る帯域を削減 |
+| **差分更新** | 完全パッケージ + 差分（bsdiff）の両対応。エッジ回線に優しい |
+| **Resume / Range** | 中断からの再開（→ §8.4.9） |
+| **バンドル** | サーバー + ドライバプラグイン + スクリプト + 変換定義を**1 単位**で配布。部分適用で不整合を作らない |
+| **依存解決** | ドライバが新しすぎる / クライアントが古い等の互換マトリクス（→ §12.5）を検証してから配布 |
+| **保守ウィンドウ** | グループ単位で設定。**ウィンドウ外は適用しない**（既定）。ライン停止許容時間と連動 |
+| **適用前バックアップ** | 更新直前に**自動バックアップ**（→ §10.4）。失敗時の復元点を保証 |
+| **ロールバック** | 1 クリックで「前回バージョン」へ。A/B スイッチオーバー（→ §8.4.9） |
+| **進捗表示** | 台別・段階別の進捗、ダウンロード速度、検証状態、適用結果。**ライブ** |
+| **計画の一時停止 / 再開 / 破棄** | 現場の緊急停止に対応 |
+
+#### 5.6.6 設定の横断配布と比較
+
+| 機能 | 内容 |
+|---|---|
+| **設定テンプレート** | 「共通の Modbus 設備定義」「監査設定の基準」をテンプレート化し複数台へ配布 |
+| **設定比較（diff）** | 2 台間、または「期待値 vs 実値」を**構造化 diff** で表示（設備数、変換定義、権限、ポート） |
+| **ドリフト検知** | 同一テンプレート適用台の設定が**勝手にズレていないか**定期検知 → 警告 |
+| **一括適用** | `uaether-cli fleet apply --group factory-a -f config/`。**段階 + 承認**（更新と同じ安全機構） |
+| **設定のエクスポート** | 全ゲートウェイの設定を 1 箇所に集めて Git 管理（復旧時の参照） |
+| **秘密情報は対象外** | 設定配布に `SecretRef` の**値は含まれない**（→ §9.4）。参照のみ。実体は各ゲートウェイの保護領域 |
+
+#### 5.6.7 セキュリティ
+
+統合管理は**全工場への到達権**を握るため、単体機能より厳格に扱う。
+
+| 項目 | 方針 |
+|---|---|
+| **権限** | 新設 `FleetAdmin`（→ §9.2）。`Admin` とは別。**全ゲートウェイへの管理権限**であり、1 台の `Admin` より高権限 |
+| **段階的委譲** | 「工場 A のみ Fleet 管理」を表現できる（グループ単位の RBAC） |
+| **4 目原則** | `criticality=High` の更新・一括設定適用は**提案者 ≠ 承認者**（→ §9.6） |
+| **証明書ピンning** | ゲートウェイ証明書をピンning。不一致は接続拒否 + 高重要度イベント。**更新しない** |
+| **FleetManager 自体の認証** | ゲートウェイ側は FleetManager の証明書をピンning。**相互認証**（どちらか片方では駄目） |
+| **署名必須** | 配信パッケージは Ed25519 署名必須（→ §8.4.9）。**FleetManager が改変されても署名が通らなければ適用されない** |
+| **監査** | 全 Fleet 操作（登録・削除・更新指示・設定配布・抑制）を監査。**どのゲートウェイに何をしたか**を追える |
+| **読み取り専用モード** | FleetManager を「監視のみ」で運用可（更新・設定変更ボタン無効）。**保守前の状況確認**に使う |
+| **ネットワーク** | FleetManager は**管理 VLAN** に置き、制御ネットワークへは直接ルーティングしない |
+
+#### 5.6.8 スケールと性能
+
+| 規模 | 構成 |
+|---|---|
+| 〜 20 台 | クライアント内 FleetManager のみ。全 Push でも成立 |
+| 20〜200 台 | Pull 必須。死活は 60 秒に緩和。FleetManager にキャッシュ導入 |
+| 200〜1000 台 | **Fleet Relay** を配置（1 リレー 100 台目安）。メトリクスは集約して上げる |
+| 1000 台超 | リレー階層化 + 時系列 DB（→ §8.4.4 の `IHistoryStore` を再利用） |
+
+- **死活監視の負荷**：1000 台 × 30 秒 = 33 req/s。1 接続あたり 1 KB なら 33 KB/s — 問題にならない
+- **メトリクス**：全ノードではなく**集約値**（設備切断数、メモリ、スループット）だけを上げる
+- **UI**：1000 台をツリーで開くと壊れる → **仮想化 + 絞り込み + グループ集約既定表示**
+
+#### 5.6.9 クライアント UI
+
+| ビュー | 内容 |
+|---|---|
+| **Fleet ダッシュボード** | Online/Degraded/Offline 集計、可用性 %、バージョン分布ヒストグラム、未更新台数、直近の更新履歴、**要対応リスト** |
+| **ゲートウェイ一覧** | 検索・タグ絞り込み・並び替え・一括選択。列：状態、バージョン、期待バージョン、設備切断数、最終応答、時刻ズレ |
+| **1 台の詳細** | 死活履歴グラフ、設備一覧（→ そのゲートウェイの UA を直接購読）、診断、イベント、監査、設定、バックアップ、**Web コンソールへのリンク**（→ §12.3） |
+| **更新管理** | ロールアウト計画の作成・可視化・一時停止、台別進捗、失敗理由、ロールバック |
+| **設定比較** | 2 台 / 期待値との構造化 diff |
+| **アラーム** | 未確認イベントの一覧、既知問題の登録、抑制管理（期限必須） |
+
+**1 台の詳細画面は「そのゲートウェイに接続した通常クライアント」と同一**である
+（→ §5.5.3 の 3 層構成）。Fleet 用に別のデータモデルを作らない。
+
+#### 5.6.10 実装
+
+| コンポーネント | 配置 | 内容 |
+|---|---|---|
+| `Uaether.Fleet` | サーバー側ライブラリ | 台帳モデル、死活監視、ロールアウト状態機械、リレー |
+| `Uaether.Fleet.Relay` | 任意の独立プロセス | ゲートウェイ集約・中継（大規模用） |
+| `FleetManager`（Godot） | `client/UaetherGodot/scripts/Fleet/` | ダッシュボード、更新管理、設定比較 |
+| `FleetWeb` | `web/UaetherWeb/` | 同一機能を Web でも（headless 環境の運用） |
+| `uaether-cli fleet` | `Uaether.Cli` | `list` / `status` / `apply` / `diff` / `update plan` / `update start` / `rollback` |
+
+**状態機械（ロールアウト）**
+
+```
+Draft → Approved → Running ──→ Completed
+              │         ├──→ Paused → Running
+              │         └──→ Aborted（自動停止含む）
+              └──→ Rejected
+```
+
 ---
 
 ## 6. ドライバ抽象層（DAL）
@@ -842,6 +1483,214 @@ public interface IBus : IAsyncDisposable
 | 監視 | バス使用率・エラー率をメトリクス化（→ §12.1）。使用率 80% 超で警告 |
 | 容量設計 | Modbus RTU 9600bps で実効 約 30 読み/秒。ノード数 × 周期の事前計算をツールで提供 |
 
+### 6.6 カスタムプロトコルドライバ（スクリプト実装）
+
+**標準プロトコルに該当しない設備**（旧設備、独自プロトコル、メーカー非公開仕様、
+ワンオフ機器、自作 PLC 代替）に、**サーバーを再ビルドせずにスクリプトで対応する**。
+§8.4.12 のスクリプト基盤（エンジン・サンドボックス・ログ）をドライバでも共有する。
+
+#### 6.6.1 位置づけと優先順位
+
+| 順 | 経路 | 使う条件 |
+|---|---|---|
+| 1 | **既存ドライバ**（Modbus / S7 / MC / FINS / EIP / OPC UA Client） | まず疑う。大半はこれで済む |
+| 2 | **OPC UA 集約** | 設備が OPC UA サーバーを内蔵していればそれを使う（→ §7.1.1） |
+| 3 | **スクリプトドライバ（本節）** | プロトコルが単純〜中程度、読み書き周期が 100 ms 以上、開発速度が欲しい |
+| 4 | **C# プラグイン**（`Uaether.Drivers.Plugin.Sdk`） | 高頻度サンプリング、高度なパース、大量データ、ライセンス上製品外にしたい |
+
+> **境界の原則**：スクリプトドライバは「**プロトコル仕様が公開・逆解析済みで、
+> 1 フレームが数十字以内**」の用途に向く。高頻度・大容量・複雑な状態機械は
+> C# プラグインへ移行する。両者は同じ `IDriver` 契約なので**移行は書き直しではなく移植**。
+
+#### 6.6.2 ドライバの宣言
+
+```xml
+<!-- plugins/drivers/heat-treater.yaml -->
+<uaether:ScriptDriver
+    ProtocolName="HeatTreaterV2"
+    DisplayName="熱処理炉 V2（独自）"
+    Engine="jint"
+    Source="plugins/drivers/heat_treater.js"
+    SupportedModels="HT-2000, HT-3000"
+    Version="1.0.0">
+
+  <!-- 接続設定スキーマ → クライアントの動的フォーム生成（§6.2 と同一機構） -->
+  <uaether:ConfigSchema>
+    { "type":"object",
+      "properties": {
+        "host":     { "type":"string",  "title":"ホスト" },
+        "port":     { "type":"integer", "default": 9020 },
+        "unitId":   { "type":"integer", "default": 1 },
+        "password": { "type":"string",  "format":"secret" }
+      },
+      "required": ["host"] }
+  </uaether:ConfigSchema>
+
+  <uaether:Capabilities Read="true" Write="true" Call="true"
+                        BatchRead="true" MaxBatchSize="16"
+                        MinSamplingInterval="200ms" />
+  <uaether:Sandbox Timeout="5s" LimitStatements="2000000" LimitMemory="32MB" />
+</uaether:ScriptDriver>
+```
+
+`ProtocolName` が `DeviceConnectionConfig.Protocol` に現れ、クライアントの接続設定 UI
+のドロップダウンに**自動で出てくる**（→ §6.2 の動的フォーム生成）。
+
+#### 6.6.3 ライフサイクルフック
+
+スクリプトは**関数を定義するだけ**。呼ばれるのは uaether 側。
+
+```javascript
+// plugins/drivers/heat_treater.js
+
+// ── 接続 ───────────────────────────────────────────────────────
+async function onConnect(config, ctx) {
+  ctx.log.info(`接続開始 ${config.host}:${config.port}`);
+  ctx.sock = await net.tcp.connect(config.host, config.port, { timeout: '3s' });
+  const challenge = await ctx.sock.readUntil(0x0A);          // 改行まで
+  await ctx.sock.write(bytes.pack('>HH', 0x01, crc16(challenge)));
+  const reply = await ctx.sock.read(4);
+  if (reply[0] !== 0x02) throw new Error('ハンドシェイク失敗');
+  ctx.seq = 0;
+}
+
+function onDisconnect(ctx) { ctx.sock?.close(); }
+function onHealth(ctx) { return ctx.sock?.isOpen ? 'Good' : 'BadNoCommunication'; }
+
+// ── 読み取り ───────────────────────────────────────────────────
+async function onRead(mapping, ctx) {
+  const req = bytes.pack('>HHHB', 0x03, ctx.seq++, mapping.unitId, mapping.address);
+  await ctx.sock.write(req);
+  const res = await ctx.sock.read(8);
+  const value = res.readInt16BE(4);
+  return {
+    value: value * (mapping.scale ?? 1) + (mapping.offset ?? 0),
+    statusCode: 'Good',
+    sourceTimestamp: ua.now()
+  };
+}
+
+// 一括読み（設備が 1 フレームで複数返す場合）
+async function onReadBatch(mappings, ctx) { /* ... */ }
+
+// ── 書き込み ───────────────────────────────────────────────────
+async function onWrite(mapping, value, ctx) {
+  const raw = Math.round((value - (mapping.offset ?? 0)) / (mapping.scale ?? 1));
+  await ctx.sock.write(bytes.pack('>HHHBh', 0x06, ctx.seq++, mapping.unitId, mapping.address, raw));
+  const ack = await ctx.sock.read(4);
+  return ack[0] === 0x06 ? 'Good' : 'BadInvalidArgument';
+}
+
+// ── メソッド（§8.4.11 の方式 D）────────────────────────────────
+async function onCall(mapping, args, ctx) {
+  switch (mapping.command) {
+    case 'Start': await ctx.sock.write(bytes.pack('>HH', 0x10, 1)); return { value: true };
+    case 'Stop':  await ctx.sock.write(bytes.pack('>HH', 0x10, 0)); return { value: true };
+    default:      throw new Error(`不明なコマンド: ${mapping.command}`);
+  }
+}
+
+// ── 能動プッシュ（設備が自発的に送ってくる場合）──────────────
+function onMessage(buf, ctx) {
+  // TCP サーバーモードや UDP で、設備側から届くフレームを処理する
+  const parsed = parseFrame(buf);
+  if (parsed) ctx.push(parsed.nodeId, parsed.value, 'Good');
+}
+```
+
+**フック一覧**
+
+| フック | 必須 | 説明 |
+|---|---|---|
+| `onConnect(config, ctx)` | ○ | 接続・認証・ハンドシェイク。失敗時は例外 → 自動再接続（指数バックオフ、→ §6.4） |
+| `onDisconnect(ctx)` | ○ | クリーンアップ |
+| `onHealth(ctx)` | ○ | 接続状態の自己申告（`Good` / `BadNoCommunication`） |
+| `onRead(mapping, ctx)` | R | 1 点読み |
+| `onReadBatch(mappings, ctx)` | ○ | 1 フレーム複数読み。実装するとバッチ最適化が有効になる |
+| `onWrite(mapping, value, ctx)` | W | 1 点書き込み。`StatusCode` を返す |
+| `onWriteBatch(items, ctx)` | ○ | 同上（一括） |
+| `onCall(mapping, args, ctx)` | ○ | メソッド呼び出し（→ §8.4.11 の方式 D） |
+| `onMessage(buf, ctx)` | ○ | **設備からの自発送信**（UDP、TCP サーバーモード、ブロードキャスト） |
+| `onPoll(ctx)` | ○ | サンプリング周期ごとの定期処理（複数読みまとめ、ウォッチドッグ） |
+| `onConfigChanged(config, ctx)` | ○ | 設定変更のホット反映（再接続不要で変更可な項目） |
+
+#### 6.6.4 スクリプトから使える通信 API
+
+**`ua.*`（§8.4.12.3）に加えて、ドライバ専用 API が追加される。**
+
+| API | 説明 |
+|---|---|
+| `net.tcp.connect(host, port, opts)` | TCP クライアント。`opts`: `timeout`, `tls`, `noDelay`, `reconnect` |
+| `net.tcp.listen(port, opts)` | TCP サーバー（設備側が接続してくるタイプ） |
+| `net.udp.open(port, opts)` | UDP。マルチキャストグループ参加可 |
+| `net.serial.open(port, opts)` | シリアル。**同一 `BusId` の設備は §6.5 の `IBus` を共有**し、自動で直列化 |
+| `net.tls.wrap(sock, opts)` | TLS 化（`CertificateRef` を指定） |
+| `sock.write(buf)` / `sock.read(n)` | バイナリ I/O。**read は必ずタイムアウト付き** |
+| `sock.readUntil(byte)` / `sock.readLine()` | 区切りまで |
+| `sock.onData(fn)` | イベント駆動（§6.6.3 の `onMessage` へ流す） |
+| `bytes.pack(fmt, ...)` / `bytes.unpack(fmt, buf)` | struct 形式。**`>` `>` `!` `<` `=` でエンディアン指定**（Big/Little/Native） |
+| `bytes.fromHex(s)` / `bytes.toHex(buf)` | 16 進変換 |
+| `bytes.readInt16BE(i)` 等 | 直接アクセス |
+| `crc16(buf)` / `crc32(buf)` / `checksum(buf)` | 校验。Modbus CRC16 含む |
+| `ua.unpack(buf, 'uaether:RecipeType')` | **§4.5.4 の `IBinaryLayout` を共有**して構造体デコード |
+| `ua.pack(obj, 'uaether:RecipeType')` | 同上、エンコード |
+| `ctx.push(nodeId, value, statusCode)` | **プッシュ型**（設備自発送信）で値を投入 |
+| `ctx.log` / `ctx.frameLog` | 構造化ログ / **フレームダンプ**（送受信を 16 進で記録、デバッグ用） |
+| `ctx.config` / `ctx.deviceId` / `ctx.now()` | 実行コンテキスト |
+
+**禁止されること**
+
+- `fs` へのアクセス（設定ファイル読み込みは `ctx.config` 経由のみ）
+- 任意の outbound HTTP（`net.http` は既定で無効。設定でホワイトリスト開放）
+- .NET 型へのアクセス（`AllowClr=false`、→ §8.4.12.2）
+- 長時間の同期ブロック（全 API は非同期。同期 API を用意しない）
+
+#### 6.6.5 信頼性・性能・セキュリティ
+
+| 項目 | 方針 |
+|---|---|
+| サンドボックス | §8.4.12.2 と同一。ドライバは**常駐**するため `Timeout` は 1 呼び出し単位で判定 |
+| 例外処理 | フックの例外は「その読み取り失敗」に留め、**ドライバを落とさない**。連続 N 回で再接続、さらに失敗で設備を `BadNoCommunication` にし他設備へ影響を遮断（→ §6.4） |
+| メモリ | ドライバ単位の上限（`LimitMemory`）。リーク検知で自動再起動 + 警告イベント |
+| 性能 | Jint はインタプリタ。**1 読み取りあたり 0.1〜0.5 ms 程度**のオーバーヘッド。100 ms 以上のサンプリングなら実用的。それより速い要求は C# プラグインへ |
+| バッファ | フレームバッファは uaether が管理（読み取り専用 `Uint8Array`）。スクリプト側で保持するとコピーコスト |
+| 監査 | ドライバの**登録・更新・削除・設定変更**を監査（→ §9.3）。スクリプト内容のハッシュを監査に記録 |
+| 署名 | 本番では Ed25519 署名を要求可能（→ §8.4.12.4）。無署名は開発環境のみ |
+| ライセンス | **スクリプトはユーザー作成物**。uaether 本体に同梱せず、§7.0 の影響を受けない。メーカー非公開仕様の逆解析実装は**ユーザーの責任**（→ §7.1.2 と同じ免責） |
+| 配布 | 配信マニフェスト（§8.4.9）に含めて OTA 配布可。ドライバの熱交換は**その設備のみ再接続**で他設備に無影響 |
+
+#### 6.6.6 開発・デバッグ支援
+
+現場でプロトコルを解析しながら作れることが、この機能の価値。
+
+| ツール | 内容 |
+|---|---|
+| `uaether-cli driver new <protocol>` | スケルトン生成（フック雛形 + ConfigSchema + テスト） |
+| `uaether-cli driver run --device <id>` | 単発実行。`onRead` の結果を表示 |
+| `uaether-cli driver debug --device <id>` | **対話 REPL**。`ctx` に接続したまま手動で読み書きできる |
+| `uaether-cli driver frames --device <id>` | 送受信フレームの 16 進ダンプ（`ctx.frameLog`）。**キャプチャして解析に使用** |
+| `uaether-cli driver test <file>` | モック `net.*` に対する単体テスト（実設備不要で CI 実行可） |
+| Web コンソール | ドライバ編集 UI（Monaco エディタ）、即時反映、ログ・フレームビューア（→ §12.3） |
+| モック設備 | `uaether-cli mock --protocol <name>` で**疑似設備を起動**し、実機なしで検証 |
+
+#### 6.6.7 C# プラグインへの移行パス
+
+スクリプトで実証 → 性能が必要なら C# へ。契約が同じなので段階的に移行できる。
+
+| スクリプト | C# |
+|---|---|
+| `onConnect` | `IDriver.ConnectAsync` |
+| `onRead` / `onReadBatch` | `IReadableDriver.ReadAsync` / `ReadBatchAsync` |
+| `onWrite` | `IWritableDriver.WriteAsync` |
+| `onCall` | `ICallableDriver.CallAsync` |
+| `ctx.push` | `Action<DataValue>` コールバック（`Subscribe`） |
+| `ConfigSchema` | `IDriverConfigSchemaProvider.GetConfigSchema()` |
+| `SupportedModels` | `IDriverFactory.SupportedModels` |
+
+**アドレス空間（XML）は移行後も一切変更不要**。`ProtocolName` だけ
+`HeatTreaterV2`（スクリプト）→ `HeatTreaterV2`（C#）に差し替わり、
+`NodeId`・`DriverMapping` はそのまま。
+
 ---
 
 ## 7. プロトコル対応計画
@@ -909,6 +1758,7 @@ public interface IBus : IAsyncDisposable
 | **P2** | MQTT | IoT 機器全般 | MQTTnet | Apache 2.0 |
 | **P2** | HTTP/REST | 各種 IoT・計測器 | HttpClient | 標準 |
 | **P2** | 汎用シリアル | 旧設備・独自プロトコル | フレームワーク提供（Lua/C# スクリプト） | 自社 |
+| **P2** | **独自プロトコル全般** | 標準非対応の旧設備・ワンオフ機器 | **スクリプトドライバ**（→ §6.6）。高頻度は C# プラグイン | ユーザー作成物 |
 
 > 優先度（P0〜P2）は**必須度**、実装時期は §15 のロードマップが正。
 > OPC UA Client はサーバーと同じ SDK を使うため、Phase 1 で接続基盤を、
@@ -1387,8 +2237,9 @@ OPC UA の `Call` サービスを第一級機能として実装する。**設備
 | **A. ドライバ直写し** | 単一の書き込みで済む単純操作（`Start` → `DB100.DBX0.0 = true`） | XML の `uaether:DriverMapping` + `WriteValue`。宣言のみで完結 |
 | **B. 組込みハンドラ** | サーバー標準機能（設定適用、バックアップ、診断収集） | C# で `IMethodHandler` を実装し登録 |
 | **C. スクリプト** | **ユーザーが後から追加できる業務ロジック**（手順制御、条件分岐、複数設備の連動） | → §8.4.12 |
+| **D. ドライバメソッド** | 独自プロトコル設備が持つコマンド（`Start` / `Reset` / パラメータ設定）をドライバ側で実装 | → §6.6.3 の `onCall` |
 
-方式 A / B / C は**同じ NodeSet2 定義・同じ `Call` インターフェース**で公開されるため、
+方式 A / B / C / D は**同じ NodeSet2 定義・同じ `Call` インターフェース**で公開されるため、
 外部 OPC UA クライアントから見分けはつかない。これが「操作の統一」の要点。
 
 ```xml
@@ -1534,6 +2385,8 @@ return [true, `Recipe ${recipeId} 適用完了`];
 | `ua.user` / `ua.nodeId` / `ua.parentId` | prop | 実行コンテキスト |
 | `ua.now()` | sync | サーバー UTC 時刻（→ §12.2） |
 | `ua.config(key)` | sync | 設定読み取りのみ |
+| `ua.unpack(buf, typeName)` | sync | **§4.5.4 の `IBinaryLayout` 共有**で構造体デコード → JS オブジェクト |
+| `ua.pack(obj, typeName)` | sync | 同上、エンコード |
 | `ua.fs` / `ua.http` | — | **既定で未定義**。設定で有効化し、ホワイトリスト制 |
 
 **設計上の約束**
@@ -1583,7 +2436,7 @@ public sealed class Permission
 {
     public string Id { get; init; }              // "operator.line01.start"
     public string DisplayName { get; init; }
-    public PermissionType Type { get; init; }    // Read / Write / Call / ScriptEdit /
+    public PermissionType Type { get; init; }    // Read / Write / Call / ScriptEdit / DriverEdit /
                                                  // FileRead / FileWrite / Update / Admin
 }
 ```
@@ -1596,6 +2449,8 @@ public sealed class Permission
 | `Write` | ノード値の書き込み（→ §9.1 で既定無効） |
 | `Call` | メソッド呼び出し（`Executable` / `UserExecutable` に反映） |
 | `ScriptEdit` | **スクリプトの新規作成・変更・削除・適用**（→ §8.4.12）。`Call` とは別。現場の業務ロジック変更は実質的なプログラム変更であり、操作権限より厳格に管理する |
+| `DriverEdit` | **スクリプトドライバの登録・更新・削除・設定変更**（→ §6.6）。`ScriptEdit` より高権限。任意のソケット通信を伴うため、設備ネットワークへの到達権を実質的に与える |
+| `FleetAdmin` | **複数ゲートウェイの登録・更新指示・一括設定配布・死活抑制**（→ §5.6.7）。単台の `Admin` より高権限（全工場への到達権）。**グループ単位の委譲**を表現できる |
 | `FileRead` / `FileWrite` | FileNode 転送（→ §8.4.8） |
 | `Update` | OTA 適用（→ §8.4.9） |
 | `Admin` | ユーザー・権限・設定の管理 |
@@ -1854,6 +2709,15 @@ Linux サーバー単体で起動・障害対応できるようにする。
 | `diagnostics dump` | 診断情報・ログの収集（サポート用 1 ファイル） |
 | `update check` / `apply` | OTA の確認と適用 |
 | `cert trust <thumbprint>` | 証明書承認 |
+| `driver new / run / debug / frames / test` | スクリプトドライバの開発支援（→ §6.6.6） |
+| `mock --protocol <name>` | 疑似設備の起動（実機なし検証） |
+| `bus stats --bus <id>` | シリアルバス使用率・エラー率（→ §6.5） |
+| `bench ...` | 非機能目標の測定（→ §13.1） |
+| `fleet list` / `status` | ゲートウェイ台帳と死活一覧（→ §5.6） |
+| `fleet apply -f <dir>` | 台帳・設定テンプレートの適用（IaC） |
+| `fleet diff --a <gw> --b <gw>` | 2 台間の構造化設定比較 |
+| `fleet update plan / start / pause / abort` | ロールアウト計画の作成と制御 |
+| `fleet rollback <gw>` | 1 台を前回バージョンへ戻す |
 
 SSH のみの環境でも運用可能にする。
 
@@ -2076,6 +2940,9 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 | 診断 | `/healthz` `/readyz` `/metrics` の応答 100 ms 以内。UA ServerDiagnostics 更新 1 秒 |
 | バックアップ | 設定 + 監査 + 履歴の整合スナップショット。リストア DR リハーサルを定期実行 |
 | ロギング | 構造化ログ（Serilog）、レベル設定可 |
+| ゲートウェイ管理 | FleetManager 1 台で **1000 ゲートウェイ**を監視（初期目標 100）。死活判定の誤検知率 月 0.1% 未満 |
+| 管理チャネル | ゲートウェイ側の追加インバウンドポート **0**（Pull 既定）。死活情報の遅延 60 秒以内 |
+| 配信 | 1000 ゲートウェイへの 100 MB 配信を BandwidthLimit 内で完了。canary 自動停止の検知 1 分以内 |
 
 ---
 
@@ -2107,6 +2974,16 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 | **i18n** | Tier 1 全言語ビルド、疑似ローカライズ（30% 長量化）で文字切れ検出、欠落キーのキー文字列表示、ICU 複数形（1/2/多数）、`AcceptLanguageList` に対する `LocalizedText` 解決 |
 | **RTL** | `ar-SA` でレイアウト反転、`DB100.DBW4` 等の bidi 混在、方向アイコンのミラー、水平スクロール |
 | **文字整形** | タイ語上下母音・声調、アラビア文字連結、デーヴァーナーガリーの表示スナップショット、PDF のフォント埋め込み・欠字なし |
+| **データ変換** | パイプラインの宣言順実行、`Scale`/`Round`/`Clamp`/`Linear`/`BcdDecode`/`Swap` の数値往復、`Replace`(Regex)/`Map`/`RegexExtract` の文字列変換、`Clamp OnViolation=Quality` の品質伝播、変換失敗時の前回値保持、**Outbound 未宣言 Variable は書き込み不可**、read→in→out の往復整合テスト、`DriverMapping.Scale` と `<Transform><Scale>` 併記の拒否、**非 Variable への適用拒否**、ReDoS 上限、`InvariantCulture` 固定 |
+| **変換の監査** | 変換定義変更の Old/New 記録、履歴レコードへの変換バージョン記録（遡って同一表示を再現できる） |
+| **構造体・配列** | 構造体の構造体、構造体配列、多次元配列のエンコード/デコード往復、エンディアン・アライメント（`Packing`）、可変長配列の長さ解決、循環型の拒否、深さ/要素数のガードレール、部分読み失敗時の部分品質伝播 |
+| **構造体モード C** | 親 Variant と子ノードの値一貫性、子ノード書き込みが 1 回の親書き込みに変換される（部分適用にならない）、配列長変化で既存要素の NodeId が不変 |
+| **スクリプトドライバ** | `onConnect` 失敗時の自動再接続、フック例外が他設備に波及しないこと、`ctx.push` のプッシュ経路、`net.serial` の `IBus` 共有、`bytes.pack` のエンディアン、CRC 検証、フレームダンプ出力、モック設備に対する往復、メモリ上限での自動再起動 |
+| **死活判定** | ネットワークフラップでの誤 Offline（ヒステリシス 3 回）、`StartTime` 変化による**再起動と通信断の区別**、Maintenance 中のアラーム抑制、L1 正常 / L2 失敗時の Degraded 遷移、全層復旧時の Online 復帰 |
+| **Fleet（Pull）** | ゲートウェイ完全オフライン時の自律運転（設定・履歴・監査をローカルで継続）、再接続後の差分同期（オフライン中の更新を取りこまない）、重複配信の冪等性、Replay 保護（大量再接続時の同時接続制限） |
+| **Fleet（Rollout）** | canary 失敗時の自動停止と残りの未配信、self-check 失敗時の自動ロールバック、ロールバック後のバージョン表示一致、保守ウィンドウ外の配信拒否、`Maintenance` 中のスキップ |
+| **Fleet（設定）** | 設定ドリフト検出（ゲートウェイ側の手動変更）、上書き / 無視 / 承認 の各方針、競合時のマージ結果、設定適用失敗時の旧設定復帰 |
+| **Fleet（セキュリティ）** | 相互証明書ピンニング失敗時の接続拒否、`FleetAdmin` 権限なしの操作拒否、read-only モードでの全書込み系拒否、署名なしマニフェスト拒否、Relay 経由でもゲートウェイの監査が保持されること |
 
 ---
 
@@ -2118,6 +2995,10 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 - [ ] **ライセンスポリシー適用**：`LICENSE`、`LICENSE_POLICY.md`、CI の `license-checker`、
       `THIRD-PARTY-NOTICES.md` 自動生成
 - [ ] `Uaether.AddressSpace`：XML スキーマ定義、パース、モデル
+- [ ] **構造体型の基礎（→ §4.5）**：型定義、エンコード/デコード（`IBinaryLayout`）、
+      エンディアン・アライメント、単一ノードモード（A）
+- [ ] **データ変換パイプライン（→ §4.6）**：宣言ステージ（数値・文字列・型・品質）、
+      コンパイル済みデリゲートチェーン、品質伝播、失敗時前回値保持、非 Variable 拒否
 - [ ] `Uaether.Drivers.Abstractions`：DAL インターフェース
 - [ ] `Uaether.Drivers.Modbus`：Modbus TCP（検証用最初のドライバ）
 - [ ] `Uaether.Drivers.Virtual`：仮想設備
@@ -2142,6 +3023,10 @@ MonitoredItem を外部クライアントが購読し、値変更を受け取れ
 - [ ] `IPlatformServices` 実装（Windows / Linux）とビルドスクリプト
 - [ ] Linux ビルド（Vulkan + OpenGL フォールバック）と検証マトリクス実施
 - [ ] アドレス空間ツリー表示・ノード CRUD
+- [ ] **構造体・配列ノードの編集 UI（→ §4.5.5）**：折り畳みツリー、配列の仮想化スクロール、
+      フィールド展開モード（B/C）、JSON + フォーム両編集、部分読み失敗の品質表示
+- [ ] **変換エディタ（→ §4.6.7）**：ステージ追加・ドラッグ並び替え・各段フォーム、
+      **ライブプレビュー**（生値 → 各段の出力を段階表示）、任意入力のテスト機能
 - [ ] ドライバ割当 UI（動的フォーム生成）
 - [ ] XML インポート / エクスポート / 差分プレビュー
 - [ ] CSV / Excel タグリストインポート（列マッピング UI）
@@ -2190,6 +3075,14 @@ MonitoredItem を外部クライアントが購読し、値変更を受け取れ
 ### Phase 6：拡張（スクリプトによるメソッド内装）
 
 - [ ] **スクリプトエンジン基盤**：Jint（既定）+ Lua オプション、同一 `ua` API（→ §8.4.12）
+- [ ] **スクリプトドライバ（→ §6.6）**：宣言（YAML/XML）、ライフサイクルフック、
+      `net.tcp/listen/udp/serial`、`bytes.pack/unpack`、CRC、`ctx.push`、フレームダンプ
+- [ ] スクリプトドライバの自動再接続・例外隔離・メモリ上限での自動再起動
+- [ ] `uaether-cli driver new / run / debug / frames / test`、`uaether-cli mock`
+- [ ] Web コンソールのドライバ編集 UI（Monaco、即時反映、ログ・フレームビューア）
+- [ ] C# プラグインへの移行パス検証（スクリプト → C# で XML 無変更）
+- [ ] **変換の `<Script>` ステージ**（→ §4.6.5）：純関数制約、宣言より厳しい上限、
+      宣言ステージで足りる場合は使わせない誘導
 - [ ] サンドボックス（`AllowClr=false`、`LimitStatements`、`LimitMemory`、`TimeoutInterval`）とエスケープテスト
 - [ ] `ua` API：`read` / `readAll` / `write` / `readDevice` / `writeDevice` / `callDevice` /
       `waitFor` / `sleep` / `abort` / `log` / `audit` / `raiseEvent` / `user` / `now` / `config`
@@ -2260,6 +3153,35 @@ B1〜B5 に該当する機能をここにまとめる。
 - [ ] 負荷・容量計算ツール（設備数 × ノード数 × 周期 → バス使用率・メモリ）
 - [ ] 冗長構成の検討（OPC UA Redundant Server）— 要件確定まで保留
 
+### Phase 9：統合管理（Fleet Manager）
+
+複数ゲートウェイ（OPC UA サーバー）を 1 画面で運用する層（→ §5.6）。
+Phase 7 の配信基盤と Phase 8 の診断基盤の上に成り立つため**最後に置く**。
+
+**登録・接続**
+- [ ] `Uaether.Fleet`：ゲートウェイレジストリ（`fleet/registry.json`）と CRUD
+- [ ] 相互証明書ピンニングによる信頼確立（初回登録時の指紋承認フロー）
+- [ ] `Uaether.Fleet.Relay`（スケール tiers：直接 / Relay / 分割）
+
+**死活監視**
+- [ ] L1（TCP / `/healthz` 10 秒）・L2（UA セッション + `StartTime` 30 秒）・L3（診断メトリクス 60 秒）
+- [ ] 状態機械（Unknown / Online / Degraded / Offline / Maintenance）とヒステリシス
+- [ ] 再起動と通信断の区別（`StartTime` 差分）、通知チャネル
+
+**配信・設定**
+- [ ] Pull 既定（UpdateAgent の既存アウトバウンド経路を再利用）／ Push・Hybrid
+- [ ] Rollout オーケストレーター：Canary 既定、自動停止条件、ロールバック
+- [ ] 設定配布とドリフト検出（上書き / 無視 / 承認）
+- [ ] `FleetAdmin` 権限、read-only モード、監査連携
+
+**クライアント UI**
+- [ ] `client/UaetherGodot/scripts/Fleet/`：一覧ダッシュボード、トポロジー、ローリング状態、履歴
+
+**検証**
+- [ ] 100 ゲートウェイのモックに対する死活・配信の負荷テスト
+- [ ] ゲートウェイ完全オフラインからの復帰と差分同期の統合テスト
+- [ ] canary 自動停止・ロールバックの障害注入テスト
+
 ---
 
 ## 16. 未決事項
@@ -2279,6 +3201,18 @@ B1〜B5 に該当する機能をここにまとめる。
 | 翻訳の品質保証体制 | 安全関連文字列の人間レビューを誰が承認するか（21 CFR Part 11 の software validation に紐づく） | Phase 2 |
 | スクリプトの Lua 併用の優先度 | 既定は Jint（JS）。Lua は需要確認後に実装 | Phase 6 |
 | スクリプトの署名必須化 | 本番で Ed25519 署名を必須にするか、設定オプションにするか | Phase 6 |
+| 構造体の**既定公開モード** | §4.5.3 の A / B / C のどれを既定にするか。C 推奨だが負荷検証後 | Phase 1 |
+| 構造体配列の**履歴集約** | フィールド指定の ReadProcessed をどこまで実装するか（UA クライアント側の要求確認） | Phase 4 |
+| 変換の**生値保存既定** | `KeepRaw` を既定 `false` にするか、監査重視で `true` にするか（容量とトレーサビリティの权衡） | Phase 4 着手前 |
+| `UnitConvert` の**拡張単位** | 温度・圧力・長さ・流量以外の単位表をどう拡張するか（顧客定義単位の衝突） | Phase 1 |
+| 変換ステージの**追加** | 現場で必要なステージが足りない場合、C# で増やすか `<Script>` で回避させるか | Phase 6 |
+| スクリプトドライバの性能上限 | Jint で 1 読み取り 0.1〜0.5 ms の実測。実測値から C# 移行の閾値を確定 | Phase 6 |
+| 独自プロトコルの逆解析支援 | フレーム相関の自動推定ツールを提供するか（`driver frames` までか） | Phase 6 |
+| Fleet Relay の**導入閾値** | 何ゲートウェイ以上で Relay を必須にするか（直接接続の上限）。社内ミラーとの関係 | Phase 9 着手前 |
+| 通知チャネルの範囲 | メール / Webhook / LINE / 音声警告のどれを既定にするか。工場現場の呼び出し方式 | Phase 9 |
+| 可用性 SLA | ゲートウェイ側の目標可用性（99.9% か 99.99% か）。冗長構成（Redundant Server）の実装判断に直結 | Phase 9 着手前 |
+| FleetManager の**高可用性** | 単一障害点とするか二重化するか。FleetManager 停止時のゲートウェイ挙動（既定：自律運転継続） | Phase 9 |
+| ゲートウェイの**自動登録** | mDNS / ブロードキャストでの発見を許容するか、手動登録のみか（セキュリティ权衡） | Phase 9 |
 
 ### 追加機能として検討中（未採用）
 
@@ -2307,6 +3241,12 @@ B1〜B5 に該当する機能をここにまとめる。
 - OPC UA Part 4：File Transfer Set（File / FileSystem / FileTransferSet）
 - OPC UA Part 11：Conformance Units（Embedded / Standard Server）
 - Godot Engine 4（MIT、SFC ガバナンス）/ GodotSharp（.NET 9）
+- Jint（JavaScript インタプリタ、MIT）
+- OPC UA Part 3：NodeSet2 構造体型（Structure / Enum / Array、`ValueRank` / `ArrayDimensions`）
+- OPC UA Part 6：データエンコーディング（Binary / XML / JSON）
+- ICU MessageFormat Specification（複数形・選択書式）
+- XLIFF 2.0（OASIS、翻訳交換形式）
+- SIL Open Font License 1.1（Noto Fonts）
 - glTF 2.0 Specification（Khronos Group）
 - Babylon.js（Apache 2.0）/ Blazor（Apache 2.0）
 - GdUnit4（Godot 用テストフレームワーク、MIT）
