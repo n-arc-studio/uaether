@@ -1,0 +1,382 @@
+// uaether/api.proto ── クライアント ↔ バックエンド gRPC API（→ docs/DESIGN.md §5.3）
+//
+// 既定ポート 50551、TLS 必須（→ §5.3.2）。
+// 業務エラーはすべて google.rpc.Status の details に UaetherError を載せる（→ §5.3.1）。
+// i18n：エラーは message_key を返し、クライアント側言語で表示する（→ §12.7.2）。
+syntax = "proto3";
+
+package uaether.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Uaether.Api.V1";
+option go_package = "github.com/uaether/api/v1";
+
+// ============================================================
+// 共通
+// ============================================================
+
+message Empty {}
+
+// 楽観的ロック用。ApplyEdit 系は必須（→ §5.3.1）
+message Revision {
+  int64 value = 1;
+}
+
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_INFO = 1;
+  SEVERITY_WARNING = 2;
+  SEVERITY_ERROR = 3;
+}
+
+// XML XPath または JSON Pointer。編集画面で該当箇所へ飛べる
+message Diagnostic {
+  Severity severity = 1;
+  string code = 2;
+  string path = 3;
+  string message = 4;
+  string remediation = 5;
+}
+
+// google.rpc.Status の details に Any で載せる
+// （type_url: type.googleapis.com/uaether.v1.UaetherError）
+message UaetherError {
+  string code = 1;              // 安定した文字列コード（例 "TRANSFORM_ON_NON_VARIABLE"）
+  string message_key = 2;       // i18n キー。message は en のフォールバック
+  map<string, string> args = 3;
+  repeated Diagnostic diagnostics = 4;
+  string trace_id = 5;          // Internal のみ。サポート問い合わせ用
+}
+
+enum NodeClass {
+  NODE_CLASS_UNSPECIFIED = 0;
+  NODE_CLASS_OBJECT = 1;
+  NODE_CLASS_VARIABLE = 2;
+  NODE_CLASS_METHOD = 3;
+  NODE_CLASS_OBJECT_TYPE = 4;
+  NODE_CLASS_VARIABLE_TYPE = 5;
+  NODE_CLASS_DATA_TYPE = 6;
+  NODE_CLASS_REFERENCE_TYPE = 7;
+}
+
+enum StatusCode {
+  STATUS_CODE_UNSPECIFIED = 0;
+  STATUS_CODE_GOOD = 1;
+  STATUS_CODE_BAD = 2;
+  STATUS_CODE_UNCERTAIN = 3;
+}
+
+// NodeId は ns=1;i=5000 以降をユーザー定義に使う（→ §4.1.1）。
+// UA の採番規則を壊さないため文字列で運ぶ。
+message NodeId {
+  string value = 1;
+}
+
+message LocalizedText {
+  string locale = 1;
+  string text = 2;
+}
+
+// 構造体・配列は value_bytes（Binary）または value_json（→ §4.5.4 / §4.5.5）
+message DataValue {
+  NodeId node_id = 1;
+  oneof value {
+    bool value_bool = 2;
+    sint32 value_int32 = 3;
+    sint64 value_int64 = 4;
+    double value_double = 5;
+    string value_string = 6;
+    bytes value_bytes = 7;
+    string value_json = 8;
+  }
+  StatusCode status = 9;
+  string status_message = 10;
+  google.protobuf.Timestamp source_timestamp = 11;
+  google.protobuf.Timestamp server_timestamp = 12;   // → §12.2 の二重記録
+  uint32 transform_version = 13;                     // → §4.6.7 変換バージョン
+}
+
+// ============================================================
+// アドレス空間（→ §5.1 / §5.2）
+// ============================================================
+
+message AddressSpaceSnapshot {
+  Revision revision = 1;
+  string xml = 2;                       // uaether-addressspace.xsd 準拠（→ §4.2）
+  repeated Diagnostic diagnostics = 3;
+}
+
+message AddressSpaceChange {
+  enum ChangeKind {
+    CHANGE_KIND_UNSPECIFIED = 0;
+    CHANGE_KIND_NODE_ADDED = 1;
+    CHANGE_KIND_NODE_MODIFIED = 2;
+    CHANGE_KIND_NODE_REMOVED = 3;
+    CHANGE_KIND_RELOAD_REQUIRED = 4;    // 構造体定義変更など全体再読込（→ §4.5.5）
+  }
+  ChangeKind kind = 1;
+  NodeId node_id = 2;
+  Revision revision = 3;
+}
+
+message EditRequest {
+  Revision expected_revision = 1;       // 楽観的ロック。不一致は Aborted
+  // 編集は XML の差分ではなく「ノード単位の操作」で表現する（Undo/Redo と UI 連動のため）
+  message AddNode { NodeId parent_node_id = 1; string xml_fragment = 2; }
+  message ModifyNode { NodeId node_id = 1; string xml_fragment = 2; }
+  message RemoveNode { NodeId node_id = 1; bool cascade = 2; }
+  message MoveNode { NodeId node_id = 1; NodeId new_parent_node_id = 2; }
+  oneof operation {
+    AddNode add = 2;
+    ModifyNode modify = 3;
+    RemoveNode remove = 4;
+    MoveNode move = 5;
+  }
+}
+
+message EditResponse {
+  Revision revision = 1;
+  repeated Diagnostic diagnostics = 2;
+}
+
+message ImportRequest {
+  enum Format {
+    FORMAT_UNSPECIFIED = 0;
+    FORMAT_UAETHER_XML = 1;
+    FORMAT_NODESET2 = 2;
+    FORMAT_CSV = 3;                     // Excel タグリスト（→ §4.4）
+  }
+  Format format = 1;
+  bytes content = 2;
+  // CSV の列マッピング（→ §4.4）。format=FORMAT_CSV のみ有効
+  map<string, string> column_mapping = 3;
+  bool dry_run = 4;                     // 検証のみ。適用しない
+}
+
+message ImportResponse {
+  Revision revision = 1;
+  repeated Diagnostic diagnostics = 2;
+  uint32 nodes_added = 3;
+  uint32 nodes_modified = 4;
+  uint32 nodes_skipped = 5;
+}
+
+message ValidateRequest {
+  string xml = 1;
+}
+
+message ValidateResponse {
+  bool valid = 1;
+  repeated Diagnostic diagnostics = 2;
+}
+
+service AddressSpaceService {
+  rpc GetAddressSpace(Empty) returns (AddressSpaceSnapshot);
+  rpc WatchChanges(Empty) returns (stream AddressSpaceChange);
+  rpc ApplyEdit(EditRequest) returns (EditResponse);
+  rpc ImportXml(ImportRequest) returns (ImportResponse);
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+}
+
+// ============================================================
+// テレメトリ（→ §5.3）
+// ============================================================
+
+message SubscribeRequest {
+  repeated NodeId node_ids = 1;
+  // 0 = サーバー既定（Deadband は変換パイプライン後に適用、→ §4.6.6）
+  uint32 sampling_interval_ms = 2;
+  // true のとき構造体・配列を JSON で送る（UI 表示用）。false は Binary
+  bool prefer_json = 3;
+}
+
+message DataUpdate {
+  repeated DataValue values = 1;
+}
+
+service TelemetryService {
+  rpc Subscribe(SubscribeRequest) returns (stream DataUpdate);
+  // 単発読み（購読したくないクライアント・CLI 用）
+  rpc Read(ReadRequest) returns (ReadResponse);
+  // 書き込み。Outbound 変換を宣言していない Variable は BadWriteNotPermitted（→ §4.6.4）
+  rpc Write(WriteRequest) returns (WriteResponse);
+}
+
+message ReadRequest {
+  repeated NodeId node_ids = 1;
+}
+message ReadResponse {
+  repeated DataValue values = 1;
+}
+message WriteRequest {
+  repeated DataValue values = 1;
+}
+message WriteResponse {
+  repeated StatusCode results = 1;
+}
+
+// ============================================================
+// 設備（→ §6.4）
+// ============================================================
+
+message DeviceInfo {
+  string device_id = 1;
+  string driver = 2;
+  enum ConnectionState {
+    CONNECTION_STATE_UNSPECIFIED = 0;
+    CONNECTION_STATE_DISCONNECTED = 1;
+    CONNECTION_STATE_CONNECTING = 2;
+    CONNECTION_STATE_CONNECTED = 3;
+    CONNECTION_STATE_ERROR = 4;
+    CONNECTION_STATE_DISABLED = 5;
+  }
+  ConnectionState state = 3;
+  string state_message = 4;
+  uint32 node_count = 5;
+  double bus_utilization = 6;           // → §12.1
+}
+
+message DeviceList {
+  repeated DeviceInfo devices = 1;
+}
+
+message ConnectRequest { string device_id = 1; }
+message ConnectResponse { DeviceInfo device = 1; }
+message DisconnectRequest { string device_id = 1; }
+
+service DeviceService {
+  rpc ListDevices(Empty) returns (DeviceList);
+  rpc ConnectDevice(ConnectRequest) returns (ConnectResponse);
+  rpc DisconnectDevice(DisconnectRequest) returns (Empty);
+}
+
+// ============================================================
+// メソッド呼び出し（→ §8.4.11）
+// ============================================================
+
+message CallMethodRequest {
+  NodeId object_node_id = 1;            // Method の親 Object
+  NodeId method_node_id = 2;
+  // 引数は JSON 配列。構造体・構造体配列も表現できる（→ §4.5.5）
+  string arguments_json = 3;
+  // ua.write を内部で使うスクリプトは Write 権限が別途必要（→ §8.4.12.4）
+  string request_id = 4;
+}
+
+message CallMethodResponse {
+  StatusCode status = 1;
+  string status_message = 2;
+  string output_json = 3;
+  uint32 elapsed_ms = 4;
+}
+
+service MethodService {
+  rpc Call(CallMethodRequest) returns (CallMethodResponse);
+  // 長時間メソッドの進捗（→ §8.4.11）
+  rpc WatchProgress(CallProgressRequest) returns (stream CallProgress);
+}
+
+message CallProgressRequest { string request_id = 1; }
+message CallProgress {
+  string request_id = 1;
+  float percent = 2;
+  string message_key = 3;
+}
+
+// ============================================================
+// 診断（→ §12.1）
+// ============================================================
+
+message DiagnosticsSnapshot {
+  string server_version = 1;
+  google.protobuf.Timestamp start_time = 2;      // 再起動検知に使う（→ §5.6.3）
+  double working_set_mb = 3;
+  double cpu_percent = 4;
+  uint64 session_count = 5;
+  uint64 monitored_item_count = 6;
+  uint32 device_total = 7;
+  uint32 device_online = 8;
+  uint32 backpressure_level = 9;                 // 0..3（→ §12.1）
+}
+
+service DiagnosticsService {
+  rpc GetSnapshot(Empty) returns (DiagnosticsSnapshot);
+}
+
+// ============================================================
+// 統合管理（Fleet Manager、→ §5.6）
+// ============================================================
+
+message GatewayInfo {
+  string gateway_id = 1;
+  string display_name = 2;
+  string group = 3;
+  string endpoint = 4;
+  string current_version = 5;
+  enum HealthState {
+    HEALTH_STATE_UNSPECIFIED = 0;
+    HEALTH_STATE_UNKNOWN = 1;
+    HEALTH_STATE_ONLINE = 2;
+    HEALTH_STATE_DEGRADED = 3;
+    HEALTH_STATE_OFFLINE = 4;
+    HEALTH_STATE_MAINTENANCE = 5;
+  }
+  HealthState state = 6;
+  google.protobuf.Timestamp last_seen = 7;
+  google.protobuf.Timestamp start_time = 8;      // 再起動と通信断の区別（→ §5.6.3）
+  double availability_percent = 9;
+}
+
+message FleetStatusResponse {
+  repeated GatewayInfo gateways = 1;
+}
+
+message RolloutPlan {
+  string plan_id = 1;
+  string release_id = 2;
+  enum Strategy {
+    STRATEGY_UNSPECIFIED = 0;
+    STRATEGY_ALL_AT_ONCE = 1;
+    STRATEGY_CANARY = 2;
+    STRATEGY_RING = 3;
+  }
+  Strategy strategy = 3;
+  repeated string groups = 4;
+  uint32 canary_count = 5;
+  repeated string gateway_ids = 6;
+}
+
+message RolloutStatus {
+  string plan_id = 1;
+  enum RolloutState {
+    ROLLOUT_STATE_UNSPECIFIED = 0;
+    ROLLOUT_STATE_PENDING = 1;
+    ROLLOUT_STATE_RUNNING = 2;
+    ROLLOUT_STATE_PAUSED = 3;
+    ROLLOUT_STATE_STOPPED = 4;      // 自動停止条件で停止（→ §5.6.5）
+    ROLLOUT_STATE_COMPLETED = 5;
+    ROLLOUT_STATE_ROLLED_BACK = 6;
+  }
+  RolloutState state = 2;
+  uint32 total = 3;
+  uint32 succeeded = 4;
+  uint32 failed = 5;
+  uint32 pending = 6;
+  string stop_reason_key = 7;
+}
+
+service FleetService {
+  rpc ListGateways(Empty) returns (FleetStatusResponse);
+  rpc WatchGateways(Empty) returns (stream GatewayInfo);
+  rpc PlanRollout(RolloutPlan) returns (RolloutStatus);
+  rpc StartRollout(StartRolloutRequest) returns (RolloutStatus);
+  rpc PauseRollout(PauseRolloutRequest) returns (RolloutStatus);
+  rpc AbortRollout(AbortRolloutRequest) returns (RolloutStatus);
+  rpc RollbackGateway(RollbackRequest) returns (RolloutStatus);
+}
+
+message StartRolloutRequest { string plan_id = 1; }
+message PauseRolloutRequest { string plan_id = 1; }
+message AbortRolloutRequest { string plan_id = 1; }
+message RollbackRequest { string gateway_id = 1; }

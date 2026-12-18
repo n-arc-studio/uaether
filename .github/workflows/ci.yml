@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - run: dotnet restore uaether.slnx
+      - run: dotnet build uaether.slnx -c Release --no-restore
+      - run: dotnet test uaether.slnx -c Release --no-build --logger trx --collect:"XPlat Code Coverage"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-${{ matrix.os }}
+          path: '**/TestResults/**'
+
+  # → LICENSE_POLICY.md / docs/DESIGN.md §7.0。禁止ライセンス混入でビルド失敗
+  license:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - run: pwsh -File build/check-licenses.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: license-report
+          path: artifacts/licenses.json
+
+  schema:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      # XSD に対するサンプル検証（schemas/samples/*.xml）
+      - run: dotnet test uaether.slnx --filter "Category=Schema" -c Release

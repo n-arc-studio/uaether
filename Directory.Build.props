@@ -1,0 +1,39 @@
+<Project>
+
+  <!--
+    uaether 共通ビルド設定（→ docs/DESIGN.md §1.3 / §7.0 / §12.7）
+    TFM は net9.0。InvariantGlobalization は多言語対応のため**必ず false**。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+
+    <!-- §12.7: ICU グローバリゼーション必須。true にすると全言語が壊れる -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <UseAppHost>true</UseAppHost>
+
+    <Authors>uaether contributors</Authors>
+    <Company>uaether</Company>
+    <Product>uaether</Product>
+    <Version>0.1.0</Version>
+    <LicenseUrl>https://www.apache.org/licenses/LICENSE-2.0</LicenseUrl>
+    <RepositoryType>git</RepositoryType>
+
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- テストプロジェクトは XML ドキュメント不要 -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+    <!-- テスト名は Method_Condition_Result 形式を使う（→ §14） -->
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uaether:scene:1.0",
+  "title": "uaether シーン記述（エンジン非依存）",
+  "description": "Godot / Babylon.js のどちらからも読めるシーン抽象（→ docs/DESIGN.md §5.5）。NodeSet2 の SceneObject とは分離し、描画情報だけを持つ。",
+  "type": "object",
+  "required": ["schemaVersion", "root"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "name": { "type": "string" },
+    "units": {
+      "type": "string",
+      "enum": ["meter", "millimeter", "foot"],
+      "default": "meter",
+      "description": "シーン単位の既定。glTF はメートル基準のため変換表で吸収"
+    },
+    "upAxis": {
+      "type": "string",
+      "enum": ["Y", "Z"],
+      "default": "Y"
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": { "$ref": "#/$defs/color" },
+        "ambientLight": { "type": "number", "minimum": 0, "maximum": 10, "default": 0.5 },
+        "directionalLight": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "color": { "$ref": "#/$defs/color" },
+            "intensity": { "type": "number", "minimum": 0 },
+            "direction": { "$ref": "#/$defs/vec3" }
+          }
+        },
+        "grid": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "spacing": { "type": "number", "exclusiveMinimum": 0 },
+            "color": { "$ref": "#/$defs/color" }
+          }
+        }
+      }
+    },
+    "root": { "$ref": "#/$defs/node" },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "position": { "$ref": "#/$defs/vec3" },
+        "target": { "$ref": "#/$defs/vec3" },
+        "fovDegrees": { "type": "number", "minimum": 1, "maximum": 179 }
+      }
+    }
+  },
+  "$defs": {
+    "vec3": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+    },
+    "node": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "model": {
+          "type": "string",
+          "description": "glTF 2.0 相対パス。未指定ならグループノード"
+        },
+        "nodeName": {
+          "type": "string",
+          "description": "glTF 内のメッシュ名（モデル内の部分を選択）"
+        },
+        "position": { "$ref": "#/$defs/vec3" },
+        "rotation": {
+          "description": "オイラー角（度）。Godot / Babylon 双方で同じ解釈にするため度数制",
+          "$ref": "#/$defs/vec3"
+        },
+        "scale": { "$ref": "#/$defs/vec3" },
+        "visible": { "type": "boolean", "default": true },
+        "selectable": { "type": "boolean", "default": true },
+        "bindings": {
+          "type": "array",
+          "description": "UA ノード値 → 表示の連動（→ §5.5.2）。変換後の値を参照する（→ §4.6.7）",
+          "items": {
+            "type": "object",
+            "required": ["nodeId", "property"],
+            "additionalProperties": false,
+            "properties": {
+              "nodeId": {
+                "type": "string",
+                "pattern": "^ns=[0-9]+;(i=[0-9]+|s=.+)$"
+              },
+              "property": {
+                "type": "string",
+                "enum": ["color", "visible", "animation", "positionOffset", "rotationOffset", "scale", "text", "opacity"]
+              },
+              "states": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["value"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": { "type": ["string", "number", "boolean"] },
+                    "color": { "$ref": "#/$defs/color" },
+                    "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "animation": { "type": "string" },
+                    "visible": { "type": "boolean" },
+                    "offset": { "$ref": "#/$defs/vec3" },
+                    "label": { "type": "string" }
+                  }
+                }
+              },
+              "range": {
+                "type": "object",
+                "required": ["low", "high"],
+                "additionalProperties": false,
+                "properties": {
+                  "low": { "type": "number" },
+                  "high": { "type": "number" },
+                  "fromColor": { "$ref": "#/$defs/color" },
+                  "toColor": { "$ref": "#/$defs/color" }
+                }
+              }
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/node" }
+        }
+      }
+    }
+  }
+}

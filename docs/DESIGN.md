@@ -163,15 +163,17 @@ uaether/
 │       └── addons/                    # アドオン（ライセンス確認済みのみ）
 ├── web/
 │   └── UaetherWeb/                    # Blazor + Babylon.js（管理・2D HMI）
+├── uaether/
+│   └── api.proto                      # gRPC API 定義（→ §5.3）
 ├── schemas/
-│   └── uaether-scene.schema.json      # シーン記述（エンジン非依存）
+│   ├── uaether-addressspace.xsd       # uaether 拡張スキーマ（→ §4.2 / §4.5 / §4.6）
+│   ├── uaether-scene.schema.json      # シーン記述（エンジン非依存）
+│   ├── update-manifest.schema.json    # 配信マニフェスト（→ §8.4.9）
+│   └── samples/                       # XSD 検証用フィクスチャ（CI で検証）
 ├── build/
 │   ├── godot-build.ps1                # Windows ビルド
-│   └── godot-build.sh                 # Linux ビルド
-├── schemas/
-│   ├── uaether-addressspace.xsd       # uaether 拡張スキーマ
-│   ├── update-manifest.schema.json    # 配信マニフェスト
-│   └── nodeset2.xsd                   # OPC UA 標準（参照）
+│   ├── godot-build.sh                 # Linux ビルド
+│   └── check-licenses.ps1             # ライセンス検査（→ §7.0）
 ├── resources/
 │   ├── l10n/                          # 多言語リソース（→ §12.7.3）
 │   │   ├── uaether.<culture>.json
@@ -205,6 +207,29 @@ uaether/
 - **OPC UA NodeSet2** を基準形式とする（型・ノード・参照・データ型定義）
 - uaether 拡張属性を `urn:uaether:extensions` 名前空間で付与する
 - NodeSet2 準拠の XML はそのままインポート可能。拡張属性はオプション
+
+#### 4.1.1 NodeId 割当範囲（安定性の担保）
+
+NodeId は**一度払い出したら永久に変わらない**。履歴・監査・クライアントのブックマークが
+NodeId をキーにしているため、再インポートや並び替えで再採番してはならない。
+
+| 範囲 | 用途 | 割当主体 |
+|---|---|---|
+| `ns=0;i=*` | UA 標準ノード | OPC Foundation（読み取り専用） |
+| `ns=1;i=1..999` | uaether システムノード（`ServerStatus`、`SelfDiagnostics`、`FileTransfer` 等） | 製品が固定定義（リソースファイル） |
+| `ns=1;i=1000..4999` | 予約（将来の拡張） | 製品のみ。ユーザーは使用不可 |
+| `ns=1;i=5000..9_999_999` | ユーザー定義ノード | インポート時に自動採番。**一度払い出したら不変** |
+| `ns=1;s=*` | シンボリック NodeId | ユーザー定義可。`BrowsePath` と一意性検証必須 |
+| `ns≥2` | メーカー／ドライバ名前空間 | インポート時に `urn:` 単位で採番。URI → Index 対応表を永続化 |
+
+**永続化規則**
+
+- インポート時に `SymbolicName`（または `BrowsePath`）→ NodeId の対応表（`NodeIdMap`）を
+  ConfigStore に保存する
+- 再インポート時は**まず対応表で照合**し、既存ノードには新しい NodeId を払い出さない
+- 対応表にない新規ノードのみ採番する。削除されたノードの NodeId は**再利用しない**
+- 対応表が壊れた場合、NodeId の復元は不可能であるため、バックアップに必ず含める（→ §10.4）
+- 衝突（同一 `BrowsePath` に複数 NodeId）はインポートエラー。暗黙に解決しない
 
 ### 4.2 XML スキーマ（uaether 拡張）
 
@@ -403,24 +428,24 @@ NodeSet2 の `DataType` + `DataTypeEncoding` に準拠し、uaether は XML で�
   <uaether:StructureType Name="RecipeType"
                          DefaultEncoding="Binary"
                          Version="1.2">
-    <Field Name="RecipeId"   DataType="String"  />
-    <Field Name="TargetTemp" DataType="Double"  />
-    <Field Name="Speed"      DataType="Double"  />
-    <Field Name="Limits"     DataType="uaether:LimitType" />   <!-- 構造体の構造体 -->
-    <Field Name="Zones"      DataType="Double"  ValueRank="1" ArrayDimensions="4" />
+    <uaether:Field Name="RecipeId"   DataType="String"  />
+    <uaether:Field Name="TargetTemp" DataType="Double"  />
+    <uaether:Field Name="Speed"      DataType="Double"  />
+    <uaether:Field Name="Limits"     DataType="uaether:LimitType" />   <!-- 構造体の構造体 -->
+    <uaether:Field Name="Zones"      DataType="Double"  ValueRank="1" ArrayDimensions="4" />
   </uaether:StructureType>
 
   <uaether:StructureType Name="LimitType">
-    <Field Name="Low"  DataType="Double" />
-    <Field Name="High" DataType="Double" />
+    <uaether:Field Name="Low"  DataType="Double" />
+    <uaether:Field Name="High" DataType="Double" />
   </uaether:StructureType>
 
   <!-- 構造体配列の要素型にもなる -->
   <uaether:StructureType Name="AlarmEntryType">
-    <Field Name="AlarmId"   DataType="UInt32" />
-    <Field Name="Message"   DataType="String" />
-    <Field Name="Severity"  DataType="UInt16" />
-    <Field Name="Timestamp" DataType="DateTime" />
+    <uaether:Field Name="AlarmId"   DataType="UInt32" />
+    <uaether:Field Name="Message"   DataType="String" />
+    <uaether:Field Name="Severity"  DataType="UInt16" />
+    <uaether:Field Name="Timestamp" DataType="DateTime" />
   </uaether:StructureType>
 
   <!-- 構造体配列そのものを型として宣言（ValueRank を型に持たせる） -->
@@ -573,6 +598,11 @@ NodeSet2 の `DataType` + `DataTypeEncoding` に準拠し、uaether は XML で�
 | 空パイプライン | 何もしない（恒等変換）。**既定は変換なし** — 隠れた加工をしないことが安全 |
 
 #### 4.6.2 XML 定義
+
+> **記述規則**：変換ステージ要素（`Scale` / `Replace` / `Map` …）は
+> `urn:uaether:extensions` の **unqualified**（prefix なし）で書く。
+> `uaether:` を付けてもよいが、XSD 上は unqualified のみ受け付ける。
+> パイプラインの可読性（段が並んでいるだけに見える）を優先したため。
 
 ```xml
 <uaether:Node NodeId="ns=1;i=1002" BrowseName="1:Temp" NodeClass="Variable"
@@ -829,6 +859,59 @@ service DeviceService {
   rpc DisconnectDevice(DisconnectRequest) returns (Empty);
 }
 ```
+
+#### 5.3.1 エラーモデル
+
+gRPC の status code だけでは uaether 固有の検証結果を表現できない。
+**全 RPC は業務エラーを `status` の detail に構造化して載せる**。
+
+```proto
+// uaether/api.proto ── 共通型
+message UaetherError {           // google.protobuf.Any で detail に載せる
+  string code = 1;               // 安定した文字列コード（例 "TRANSFORM_ON_NON_VARIABLE"）
+  string message_key = 2;        // i18n キー（→ §12.7.2）。message は en のフォールバック
+  map<string, string> args = 3;  // メッセージ引数（ローカライズ済み表示に使用）
+  repeated Diagnostic diagnostics = 4;
+}
+
+message Diagnostic {
+  Severity severity = 1;          // INFO / WARNING / ERROR
+  string code = 2;
+  string path = 3;                // XML XPath または JSON Pointer（編集画面で該当箇所へ飛べる）
+  string message = 4;
+  string remediation = 5;         // 対処の示唆（ユーザー向け）
+}
+```
+
+| gRPC status | 使い分け |
+|---|---|
+| `InvalidArgument` | 検証エラー（`Validate` / `ApplyEdit` / `ImportXml`）。**detail に Diagnostic 一覧** |
+| `NotFound` | NodeId / DeviceId 不明 |
+| `FailedPrecondition` | 状態不整合（例：Outbound 変換未宣言での書き込み、保守ウィンドウ外の更新） |
+| `PermissionDenied` | RBAC 拒否（→ §9.2）。**どの権限が必要かは返さない**（情報漏洩防止） |
+| `Aborted` | 楽観的ロック失敗（`revision` 不一致）。クライアントは再読込後リトライ |
+| `Unavailable` | ドライバ切断・サーバー過負荷。**リトライ可能**（Retry-After を trailer で返す） |
+| `Internal` | 想定外。`traceId` を返し、サポート問い合わせに使う |
+
+- **検証は `Validate` で先に受け、`ApplyEdit` は `revision`（楽観的ロック）を必須とする**
+- `message_key` を返すことで、クライアント側言語で表示できる（→ §12.7.2）
+- リトライ可能かどうかは status code で判定可能にする（`Unavailable` / `DeadlineExceeded` のみ）
+
+#### 5.3.2 ポートと TLS
+
+| 用途 | 既定ポート | TLS | 備考 |
+|---|---|---|---|
+| OPC UA Server | **4840** | セキュリティポリシー（→ §8.4.2） | UA 標準ポート |
+| gRPC（クライアント・CLI） | **50551** | **必須**（自己署名 CA + 証明書ピンニング） | 開発時は `--insecure` で無効化可（起動時警告表示） |
+| REST / Web 管理コンソール | **8443** | 必須（HTTP/3 は無効） | HTTP 8080 はリダイレクトのみ。`None` は設定で明示的に有効化 |
+| `/healthz` `/readyz` `/metrics` | **9090** | なし | **管理 VLAN のみへバインド**。認証なし。外部公開禁止 |
+| Update Server（配信） | **443** | 必須 | Ed25519 署名が本体。TLS は補助 |
+| Fleet Relay | **50552** | 必須（相互認証） | ゲートウェイは外向きこのポートのみ |
+
+- **バインドアドレスは既定 `127.0.0.1` + 明示設定でのみ外部開放**（工場ネットワークの原則）
+- 全ポートは設定ファイルで変更可能。競合時は起動失敗し、黙って別ポートに落ちない
+- 自己署名 CA の生成は `uaether-cli cert init`。有効期限と更新時期を Web UI に表示（→ §9.5）
+- `/metrics` は Prometheus スクレープのみ。認証を付ける場合は `--metrics-auth` で Bearer
 
 ### 5.4 クロスプラットフォーム対応（Windows / Linux）
 
@@ -2989,11 +3072,31 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 
 ## 15. 実装ロードマップ
 
+### Phase 0：足場づくり（完了）
+
+開発を開始できる最小の骨格。**2026-12-19 完了**。
+
+- [x] `uaether.slnx` とプロジェクト骨格（net9.0、15 プロジェクト、参照関係）
+- [x] `Directory.Build.props`（TFM net9.0、`InvariantGlobalization=false` 固定、warnings-as-errors）
+- [x] **ライセンスポリシー適用**：`LICENSE`（Apache 2.0 本文）、`LICENSE_POLICY.md`、
+      `THIRD-PARTY-NOTICES.md`、`docs/FORKS.md`
+- [x] CI のライセンス検査（`build/check-licenses.ps1` + `.github/workflows/ci.yml` の `license` ジョブ）
+      ＋ `InvariantGlobalization=true` の検出
+- [x] `schemas/uaether-addressspace.xsd`（§4.2 / §4.5 構造体・配列 / §4.6 変換ステージ 35 種）
+- [x] `schemas/samples/factory-basic.xml` ＋ XSD 検証テスト（`Category=Schema`、CI の `schema` ジョブ）
+- [x] `schemas/uaether-scene.schema.json`、`schemas/update-manifest.schema.json`
+- [x] `uaether/api.proto`（§5.3 全サービス + §5.3.1 エラーモデル。protoc で構文検証済み）
+- [x] `build/godot-build.ps1` / `.sh`
+- [x] `docs/PROTOCOLS.md`、`docs/ADDRESSSPACE.md`（XSD で表現できない制約の一覧）
+
+**検証結果**：`dotnet build -c Release` 0 error / 0 warning、`dotnet test` 合格、
+ライセンス検査 21 依存すべて合格。
+
 ### Phase 1：UaServer 基盤（最優先）
 
-- [ ] `uaether.sln` とプロジェクト骨格作成
-- [ ] **ライセンスポリシー適用**：`LICENSE`、`LICENSE_POLICY.md`、CI の `license-checker`、
-      `THIRD-PARTY-NOTICES.md` 自動生成
+- [x] `uaether.sln` とプロジェクト骨格作成（Phase 0）
+- [x] **ライセンスポリシー適用**：`LICENSE`、`LICENSE_POLICY.md`、CI の `license-checker`、
+      `THIRD-PARTY-NOTICES.md` 自動生成（Phase 0）
 - [ ] `Uaether.AddressSpace`：XML スキーマ定義、パース、モデル
 - [ ] **構造体型の基礎（→ §4.5）**：型定義、エンコード/デコード（`IBinaryLayout`）、
       エンディアン・アライメント、単一ノードモード（A）

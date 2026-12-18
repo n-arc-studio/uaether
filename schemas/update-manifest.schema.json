@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uaether:update-manifest:1.0",
+  "title": "uaether 配信マニフェスト",
+  "description": "Update Server が配信するマニフェスト（→ docs/DESIGN.md §8.4.9 / §5.6.5）。Ed25519 署名を別ファイル（manifest.sig）で提供する。署名検証に失敗したマニフェストは**いかなる場合も適用しない**。",
+  "type": "object",
+  "required": ["schemaVersion", "channel", "releaseId", "publishedAt", "components", "signature"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "channel": {
+      "type": "string",
+      "enum": ["stable", "beta", "canary"],
+      "description": "配信チャネル。ゲートウェイは購読チャネル以外を適用しない"
+    },
+    "releaseId": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$",
+      "description": "SemVer。同一 releaseId の再配信は冪等でなければならない（→ §5.6.4）"
+    },
+    "publishedAt": { "type": "string", "format": "date-time" },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "期限切れマニフェストは取得しても適用しない（古いミラー対策）"
+    },
+    "notes": {
+      "type": "object",
+      "description": "リリースノート。キーは BCP47 タグ（→ §12.7）。未翻訳言語は en にフォールバック",
+      "propertyNames": { "pattern": "^[A-Za-z]{2,3}(-[A-Za-z]{4})?(-[A-Za-z]{2})?$" },
+      "additionalProperties": { "type": "string", "maxLength": 8000 }
+    },
+    "minCurrentVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$",
+      "description": "このバージョン未満からの直接更新は不可（段階更新の強制）"
+    },
+    "components": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "version", "files"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9.-]+$" },
+          "version": { "type": "string" },
+          "description": { "type": "string" },
+          "requiresRestart": { "type": "boolean", "default": false },
+          "rollbackPolicy": {
+            "type": "string",
+            "enum": ["automatic", "manual", "none"],
+            "default": "automatic",
+            "description": "automatic = self-check 失敗時に無条件で自動ロールバック（→ §13）"
+          },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["path", "size", "sha256"],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "pattern": "^[^/][^\\\\]*$",
+                  "description": "相対パス。.. を含むパスは**ダウンロード前に**拒否（パス脱出防止、→ §8.4.7）"
+                },
+                "size": { "type": "integer", "minimum": 0 },
+                "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                "downloadUrl": { "type": "string", "format": "uri" },
+                "compressed": { "type": "boolean", "default": false },
+                "executable": { "type": "boolean", "default": false }
+              }
+            }
+          }
+        }
+      }
+    },
+    "selfCheck": {
+      "type": "object",
+      "description": "適用後の自己診断。失敗したら無条件にロールバックする",
+      "additionalProperties": false,
+      "properties": {
+        "requiredEndpoints": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["/healthz", "/readyz", "/metrics"] }
+        },
+        "requiredUaNodeIds": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^ns=[0-9]+;(i=[0-9]+|s=.+)$" }
+        },
+        "maxStartupSeconds": { "type": "integer", "minimum": 5, "default": 120 },
+        "bootLoopThreshold": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "連続してこの回数起動に失敗したら更新をロールバックし、以後自動更新を停止する"
+        }
+      }
+    },
+    "maintenanceWindow": {
+      "type": "object",
+      "description": "適用可能時間帯。未指定時は保守ウィンドウ制約なし（→ §5.6.5）",
+      "additionalProperties": false,
+      "properties": {
+        "timeZone": { "type": "string" },
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["dayOfWeek", "start", "end"],
+            "additionalProperties": false,
+            "properties": {
+              "dayOfWeek": {
+                "type": "array",
+                "items": { "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] },
+                "minItems": 1
+              },
+              "start": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$" },
+              "end": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$" }
+            }
+          }
+        }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "required": ["algorithm", "keyId"],
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": { "type": "string", "enum": ["Ed25519"] },
+        "keyId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "signatureFile": { "type": "string", "default": "manifest.sig" },
+        "signedPayload": {
+          "type": "string",
+          "enum": ["canonical-json"],
+          "default": "canonical-json",
+          "description": "署名対象は JSON を RFC 8785 (JCS) で正規化したバイト列。再シリアライズ差で検証が壊れないため"
+        }
+      }
+    }
+  }
+}

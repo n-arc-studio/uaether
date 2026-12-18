@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  uaether アドレス空間サンプル（→ docs/DESIGN.md §4.2 / §4.5 / §4.6）
+  schemas/uaether-addressspace.xsd に対する検証用フィクスチャ。
+-->
+<uaether:AddressSpace
+    xmlns:uaether="urn:uaether:extensions"
+    SchemaVersion="1.0">
+
+  <uaether:Namespaces>
+    <uaether:Namespace Index="1" Uri="urn:uaether:factory" />
+    <uaether:Namespace Index="2" Uri="urn:mitsubishi:fx5u" />
+  </uaether:Namespaces>
+
+  <uaether:Types>
+    <uaether:StructureType Name="LimitType">
+      <uaether:Field Name="Low"  DataType="Double" />
+      <uaether:Field Name="High" DataType="Double" />
+    </uaether:StructureType>
+
+    <uaether:StructureType Name="RecipeType" DefaultEncoding="Binary" Version="1.2">
+      <uaether:Field Name="RecipeId"   DataType="String" />
+      <uaether:Field Name="TargetTemp" DataType="Double" />
+      <uaether:Field Name="Limits"     DataType="uaether:LimitType" />
+      <uaether:Field Name="Zones"      DataType="Double" ValueRank="1" ArrayDimensions="4" />
+    </uaether:StructureType>
+
+    <uaether:StructureType Name="AlarmEntryType">
+      <uaether:Field Name="AlarmId"   DataType="UInt32" />
+      <uaether:Field Name="Message"   DataType="String" />
+      <uaether:Field Name="Severity"  DataType="UInt16" />
+      <uaether:Field Name="Timestamp" DataType="DateTime" />
+    </uaether:StructureType>
+
+    <uaether:StructureType Name="AlarmListType" BaseType="uaether:AlarmEntryType"
+                           ValueRank="1" ArrayDimensions="0" />
+
+    <uaether:EnumType Name="MachineStateType">
+      <uaether:EnumField Name="Stopped" Value="0" DisplayName="停止" />
+      <uaether:EnumField Name="Running" Value="1" DisplayName="稼働" />
+      <uaether:EnumField Name="Faulted" Value="2" DisplayName="異常" />
+    </uaether:EnumType>
+  </uaether:Types>
+
+  <uaether:Nodes>
+
+    <uaether:Node NodeId="ns=1;i=1001" BrowseName="1:Line01" DisplayName="ライン01"
+                  NodeClass="Object" ParentNodeId="ns=1;i=5001">
+      <uaether:DeviceRef DeviceId="plc-s7-001" />
+      <uaether:SceneObject Model="models/factory/conveyor_line.gltf" NodeName="Line01"
+                           Position="0,0,0" Rotation="0,0,0" Scale="1,1,1" />
+      <uaether:StateMapping Variable="ns=1;i=1010">
+        <uaether:State Value="0" Label="停止" Color="#808080" Animation="idle" />
+        <uaether:State Value="1" Label="稼働" Color="#00FF00" Animation="run" />
+        <uaether:State Value="2" Label="異常" Color="#FF0000" Animation="alarm" />
+      </uaether:StateMapping>
+    </uaether:Node>
+
+    <uaether:Node NodeId="ns=1;i=1002" BrowseName="1:Temp" DisplayName="温度"
+                  NodeClass="Variable" ParentNodeId="ns=1;i=1001"
+                  DataType="Double" AccessLevel="CurrentRead|CurrentWrite" ValueRank="Scalar">
+      <uaether:DriverMapping DeviceId="plc-modbus-001" RegisterType="Holding" Address="40001"
+                             DataType="Int16" Unit="°C" Deadband="0.05" />
+      <uaether:Transform Direction="Inbound">
+        <Scale Factor="0.1" />
+        <Round Decimals="1" Mode="HalfUp" />
+        <Clamp Low="-50" High="150" OnViolation="Quality" />
+      </uaether:Transform>
+      <uaether:Transform Direction="Outbound">
+        <Scale Factor="10" />
+        <Round Decimals="0" Mode="Truncate" />
+        <Clamp Low="-500" High="1500" OnViolation="Reject" />
+      </uaether:Transform>
+      <uaether:EngineeringUnits Symbol="°C" NamespaceIndex="0" UnitId="20" />
+      <uaether:EURange Low="0" High="150" />
+      <uaether:InstrumentRange Low="-5" High="120" />
+      <uaether:ValuePrecision>0.1</uaether:ValuePrecision>
+      <uaether:AlarmLimits Low="0" High="80" CriticalLow="-10" CriticalHigh="100" />
+    </uaether:Node>
+
+    <uaether:Node NodeId="ns=1;i=1020" BrowseName="1:RunStateText" NodeClass="Variable"
+                  ParentNodeId="ns=1;i=1001" DataType="String">
+      <uaether:DriverMapping DeviceId="plc-mc-001" Address="D100" DataType="String" />
+      <uaether:Transform Direction="Inbound">
+        <Trim />
+        <Replace Pattern="\s+" With=" " Regex="true" />
+        <Case Mode="Upper" />
+        <Map Default="不明">
+          <Entry From="R" To="稼働" />
+          <Entry From="S" To="停止" />
+        </Map>
+      </uaether:Transform>
+    </uaether:Node>
+
+    <uaether:Node NodeId="ns=1;i=3001" BrowseName="1:CurrentRecipe" NodeClass="Variable"
+                  ParentNodeId="ns=1;i=1001" DataType="uaether:RecipeType" ValueRank="-2">
+      <uaether:DriverMapping DeviceId="plc-s7-001" Address="DB200.DBX0.0"
+                             Layout="s7:DB200" ByteOrder="BigEndian" Decode="uaether:RecipeType" />
+    </uaether:Node>
+
+    <uaether:Node NodeId="ns=1;i=3002" BrowseName="1:AlarmList" NodeClass="Variable"
+                  ParentNodeId="ns=1;i=1001" DataType="uaether:AlarmEntryType"
+                  ValueRank="1" ArrayDimensions="0">
+      <uaether:DriverMapping DeviceId="plc-modbus-001" RegisterType="Holding" Address="40100"
+                             ElementStride="10" CountAddress="40099" Decode="uaether:AlarmEntryType" />
+    </uaether:Node>
+
+    <uaether:Node NodeId="ns=1;i=1100" BrowseName="1:Start" DisplayName="起動"
+                  NodeClass="Method" ParentNodeId="ns=1;i=1001">
+      <uaether:DriverMapping DeviceId="plc-s7-001" WriteTarget="DB100.DBX0.0" WriteValue="true" />
+      <uaether:Operation RequiresConfirmation="true" Permission="operator.line01.start" />
+    </uaether:Node>
+
+  </uaether:Nodes>
+</uaether:AddressSpace>

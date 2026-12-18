@@ -1,0 +1,16 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Uaether.AddressSpace\Uaether.AddressSpace.csproj" />
+    <ProjectReference Include="..\Uaether.Transforms\Uaether.Transforms.csproj" />
+    <ProjectReference Include="..\Uaether.Drivers.Abstractions\Uaether.Drivers.Abstractions.csproj" />
+    <ProjectReference Include="..\Uaether.Scripting\Uaether.Scripting.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

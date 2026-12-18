@@ -1,0 +1,632 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  uaether アドレス空間スキーマ（→ docs/DESIGN.md §4.2 / §4.5 / §4.6）
+
+  基準：OPC UA NodeSet2 に uaether 拡張属性を付与する形式。
+  NodeSet2 準拠 XML は IAddressSpaceImporter 経由で変換するため、本スキーマは
+  uaether ネイティブ形式のみを定義する。
+
+  注：XSD 1.0 は「属性値に応じて子要素を条件化する」表現力を持たないため、
+  §4.6.1 の「Transform は Variable のみ」は本スキーマでは**緩く**受け、
+  セマンティック検証器（Uaether.AddressSpace）で強制する（エラー TRANSFORM_ON_NON_VARIABLE）。
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:uaether="urn:uaether:extensions"
+           targetNamespace="urn:uaether:extensions"
+           elementFormDefault="qualified"
+           attributeFormDefault="unqualified"
+           version="1.0">
+
+  <!-- ============ 共通型 ============ -->
+
+  <xs:simpleType name="NodeIdString">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="ns=[0-9]+;(i=[0-9]+|s=.+|g=[0-9a-fA-F\-]+|b=[A-Za-z0-9+/=]+)"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="BrowseNameString">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="([0-9]+:)?[^\s:]+"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ValueRankInt">
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="-2"/>
+      <xs:maxInclusive value="8"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ValueRank">
+    <xs:annotation>
+      <xs:documentation>
+        -1=不明 / -2=Variant / 0=配列でない / 1..n=次元数（→ §4.5.1）。
+        UI 可読性のため "Scalar" は 0 の別名として許容する。
+      </xs:documentation>
+    </xs:annotation>
+    <xs:union memberTypes="uaether:ValueRankInt">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Scalar"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+
+  <xs:simpleType name="ArrayDimensionsList">
+    <xs:annotation>
+      <xs:documentation>各次元の長さ。0 は可変長（実行時に解決）。</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9]+(,[0-9]+)*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="NodeClassName">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Object"/>
+      <xs:enumeration value="Variable"/>
+      <xs:enumeration value="Method"/>
+      <xs:enumeration value="ObjectType"/>
+      <xs:enumeration value="VariableType"/>
+      <xs:enumeration value="DataType"/>
+      <xs:enumeration value="ReferenceType"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="AccessLevelFlags">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(CurrentRead|CurrentWrite|HistoryRead|HistoryWrite|SemanticChange|StatusWrite|TimestampWrite)(\|(CurrentRead|CurrentWrite|HistoryRead|HistoryWrite|SemanticChange|StatusWrite|TimestampWrite))*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ByteOrder">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="LittleEndian"/>
+      <xs:enumeration value="BigEndian"/>
+      <xs:enumeration value="LittleEndianWordSwapped"/>
+      <xs:enumeration value="BigEndianWordSwapped"/>
+      <xs:enumeration value="Mixed"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Packing">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="None"/>
+      <xs:enumeration value="Natural"/>
+      <xs:enumeration value="Packed"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="StructureEncoding">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Binary"/>
+      <xs:enumeration value="Xml"/>
+      <xs:enumeration value="Json"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Color">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Vec3">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="-?[0-9.]+(,-?[0-9.]+){2}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- ============ ルート ============ -->
+
+  <xs:element name="AddressSpace" type="uaether:AddressSpaceType"/>
+
+  <xs:complexType name="AddressSpaceType">
+    <xs:sequence>
+      <xs:element name="Namespaces" type="uaether:NamespacesType" minOccurs="0"/>
+      <xs:element name="Types" type="uaether:TypesType" minOccurs="0"/>
+      <xs:element name="Nodes" type="uaether:NodesType" minOccurs="0"/>
+      <xs:any namespace="##other" processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="SchemaVersion" type="xs:string" use="required"/>
+    <xs:attribute name="Source" type="xs:string"/>
+    <xs:anyAttribute namespace="##other" processContents="lax"/>
+  </xs:complexType>
+
+  <xs:complexType name="NamespacesType">
+    <xs:sequence>
+      <xs:element name="Namespace" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="Index" type="xs:unsignedInt" use="required"/>
+          <xs:attribute name="Uri" type="xs:anyURI" use="required"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- ============ 型定義（→ §4.5.1） ============ -->
+
+  <xs:complexType name="TypesType">
+    <xs:choice maxOccurs="unbounded">
+      <xs:element name="StructureType" type="uaether:StructureType"/>
+      <xs:element name="EnumType" type="uaether:EnumType"/>
+    </xs:choice>
+  </xs:complexType>
+
+  <xs:complexType name="StructureType">
+    <xs:annotation>
+      <xs:documentation>
+        構造体型。BaseType は継承ではなく**要素型参照**（配列型に名前を付ける用途）。
+        フィールドは任意の深さまでネスト可能（深さ 8 まで、→ §4.5.2）。
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="Field" type="uaether:FieldType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="Name" type="xs:string" use="required"/>
+    <xs:attribute name="BaseType" type="xs:string"/>
+    <xs:attribute name="ValueRank" type="uaether:ValueRank" default="0"/>
+    <xs:attribute name="ArrayDimensions" type="uaether:ArrayDimensionsList"/>
+    <xs:attribute name="DefaultEncoding" type="uaether:StructureEncoding" default="Binary"/>
+    <xs:attribute name="Version" type="xs:string"/>
+  </xs:complexType>
+
+  <xs:complexType name="FieldType">
+    <xs:attribute name="Name" type="xs:string" use="required"/>
+    <xs:attribute name="DataType" type="xs:string" use="required"/>
+    <xs:attribute name="ValueRank" type="uaether:ValueRank" default="0"/>
+    <xs:attribute name="ArrayDimensions" type="uaether:ArrayDimensionsList"/>
+    <xs:attribute name="Description" type="xs:string"/>
+  </xs:complexType>
+
+  <xs:complexType name="EnumType">
+    <xs:sequence>
+      <xs:element name="EnumField" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="Name" type="xs:string" use="required"/>
+          <xs:attribute name="Value" type="xs:long" use="required"/>
+          <xs:attribute name="DisplayName" type="xs:string"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="Name" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <!-- ============ ノード ============ -->
+
+  <xs:complexType name="NodesType">
+    <xs:sequence>
+      <xs:element name="Node" type="uaether:NodeType" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="NodeType">
+    <xs:sequence>
+      <xs:element name="DeviceRef" type="uaether:DeviceRefType" minOccurs="0"/>
+      <xs:element name="DriverMapping" type="uaether:DriverMappingType" minOccurs="0"/>
+      <xs:element name="Transform" type="uaether:TransformType" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="EngineeringUnits" type="uaether:EngineeringUnitsType" minOccurs="0"/>
+      <xs:element name="EURange" type="uaether:RangeType" minOccurs="0"/>
+      <xs:element name="InstrumentRange" type="uaether:RangeType" minOccurs="0"/>
+      <xs:element name="ValuePrecision" type="xs:double" minOccurs="0"/>
+      <xs:element name="AlarmLimits" type="uaether:AlarmLimitsType" minOccurs="0"/>
+      <xs:element name="StateMachine" type="uaether:StateMachineType" minOccurs="0"/>
+      <xs:element name="SceneObject" type="uaether:SceneObjectType" minOccurs="0"/>
+      <xs:element name="StateMapping" type="uaether:StateMappingType" minOccurs="0"/>
+      <xs:element name="Operation" type="uaether:OperationType" minOccurs="0"/>
+      <xs:any namespace="##other" processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="NodeId" type="uaether:NodeIdString" use="required"/>
+    <xs:attribute name="BrowseName" type="uaether:BrowseNameString" use="required"/>
+    <xs:attribute name="DisplayName" type="xs:string"/>
+    <xs:attribute name="Description" type="xs:string"/>
+    <xs:attribute name="NodeClass" type="uaether:NodeClassName" use="required"/>
+    <xs:attribute name="ParentNodeId" type="uaether:NodeIdString"/>
+    <xs:attribute name="DataType" type="xs:string"/>
+    <xs:attribute name="AccessLevel" type="uaether:AccessLevelFlags"/>
+    <xs:attribute name="ValueRank" type="uaether:ValueRank" default="0"/>
+    <xs:attribute name="ArrayDimensions" type="uaether:ArrayDimensionsList"/>
+    <xs:attribute name="KeepRaw" type="xs:boolean" default="false"/>
+    <xs:anyAttribute namespace="##other" processContents="lax"/>
+  </xs:complexType>
+
+  <xs:complexType name="DeviceRefType">
+    <xs:attribute name="DeviceId" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <!-- ============ ドライバ割当（→ §4.2 / §4.5.4） ============ -->
+
+  <xs:complexType name="DriverMappingType">
+    <xs:annotation>
+      <xs:documentation>
+        Scale / Offset は糖衣（内部で先頭の Scale/Offset ステージに正規化）。
+        Transform の Scale と同一ノードで併記すると検証エラー（→ §4.6.8）。
+      </xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="DeviceId" type="xs:string" use="required"/>
+    <xs:attribute name="RegisterType" type="xs:string"/>
+    <xs:attribute name="Address" type="xs:string"/>
+    <xs:attribute name="DataType" type="xs:string"/>
+    <xs:attribute name="Scale" type="xs:double" default="1.0"/>
+    <xs:attribute name="Offset" type="xs:double" default="0.0"/>
+    <xs:attribute name="Unit" type="xs:string"/>
+    <xs:attribute name="Deadband" type="xs:double"/>
+    <xs:attribute name="Layout" type="xs:string"/>
+    <xs:attribute name="Decode" type="xs:string"/>
+    <xs:attribute name="ByteOrder" type="uaether:ByteOrder"/>
+    <xs:attribute name="Packing" type="uaether:Packing"/>
+    <xs:attribute name="ElementStride" type="xs:unsignedInt"/>
+    <xs:attribute name="CountAddress" type="xs:string"/>
+    <xs:attribute name="WriteTarget" type="xs:string"/>
+    <xs:attribute name="WriteValue" type="xs:string"/>
+  </xs:complexType>
+
+  <!-- ============ データ変換パイプライン（→ §4.6） ============ -->
+
+  <xs:complexType name="TransformType">
+    <xs:annotation>
+      <xs:documentation>
+        宣言順に直列実行。Direction は Inbound / Outbound / Both。
+        Outbound を宣言していない Variable は**書き込み不可**（→ §4.6.4）。
+        Variable 以外への適用は検証器が拒否（TRANSFORM_ON_NON_VARIABLE）。
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="Scale" type="uaether:ScaleStage" form="unqualified"/>
+        <xs:element name="Offset" type="uaether:OffsetStage" form="unqualified"/>
+        <xs:element name="Linear" type="uaether:LinearStage" form="unqualified"/>
+        <xs:element name="Round" type="uaether:RoundStage" form="unqualified"/>
+        <xs:element name="Clamp" type="uaether:ClampStage" form="unqualified"/>
+        <xs:element name="Deadband" type="uaether:DeadbandStage" form="unqualified"/>
+        <xs:element name="BitUnpack" type="uaether:BitUnpackStage" form="unqualified"/>
+        <xs:element name="BcdDecode" type="uaether:BcdStage" form="unqualified"/>
+        <xs:element name="BcdEncode" type="uaether:BcdStage" form="unqualified"/>
+        <xs:element name="Swap" type="uaether:SwapStage" form="unqualified"/>
+        <xs:element name="Abs" type="uaether:EmptyStage" form="unqualified"/>
+        <xs:element name="Negate" type="uaether:EmptyStage" form="unqualified"/>
+        <xs:element name="Sqrt" type="uaether:EmptyStage" form="unqualified"/>
+        <xs:element name="Log" type="uaether:EmptyStage" form="unqualified"/>
+        <xs:element name="UnitConvert" type="uaether:UnitConvertStage" form="unqualified"/>
+        <xs:element name="EnumMap" type="uaether:MapStage" form="unqualified"/>
+        <xs:element name="Trim" type="uaether:TrimStage" form="unqualified"/>
+        <xs:element name="Replace" type="uaether:ReplaceStage" form="unqualified"/>
+        <xs:element name="RegexExtract" type="uaether:RegexExtractStage" form="unqualified"/>
+        <xs:element name="Case" type="uaether:CaseStage" form="unqualified"/>
+        <xs:element name="Pad" type="uaether:PadStage" form="unqualified"/>
+        <xs:element name="Substring" type="uaether:SubstringStage" form="unqualified"/>
+        <xs:element name="Split" type="uaether:SplitStage" form="unqualified"/>
+        <xs:element name="Join" type="uaether:JoinStage" form="unqualified"/>
+        <xs:element name="Map" type="uaether:MapStage" form="unqualified"/>
+        <xs:element name="Normalize" type="uaether:NormalizeStage" form="unqualified"/>
+        <xs:element name="Unescape" type="uaether:UnescapeStage" form="unqualified"/>
+        <xs:element name="Truncate" type="uaether:TruncateStage" form="unqualified"/>
+        <xs:element name="Cast" type="uaether:CastStage" form="unqualified"/>
+        <xs:element name="QualityOverride" type="uaether:QualityOverrideStage" form="unqualified"/>
+        <xs:element name="TimestampShift" type="uaether:TimestampShiftStage" form="unqualified"/>
+        <xs:element name="Filter" type="uaether:ConditionStage" form="unqualified"/>
+        <xs:element name="Hold" type="uaether:ConditionStage" form="unqualified"/>
+        <xs:element name="Aggregate" type="uaether:AggregateStage" form="unqualified"/>
+        <xs:element name="Script" type="uaether:ScriptStage" form="unqualified"/>
+      </xs:choice>
+    </xs:sequence>
+    <xs:attribute name="Direction" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Inbound"/>
+          <xs:enumeration value="Outbound"/>
+          <xs:enumeration value="Both"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="Enabled" type="xs:boolean" default="true"/>
+  </xs:complexType>
+
+  <xs:complexType name="EmptyStage">
+    <xs:attribute name="Enabled" type="xs:boolean" default="true"/>
+  </xs:complexType>
+
+  <xs:complexType name="ScaleStage">
+    <xs:attribute name="Factor" type="xs:double" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="OffsetStage">
+    <xs:attribute name="Value" type="xs:double" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="LinearStage">
+    <xs:attribute name="InLow" type="xs:double" use="required"/>
+    <xs:attribute name="InHigh" type="xs:double" use="required"/>
+    <xs:attribute name="OutLow" type="xs:double" use="required"/>
+    <xs:attribute name="OutHigh" type="xs:double" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="RoundStage">
+    <xs:attribute name="Decimals" type="xs:unsignedInt" default="0"/>
+    <xs:attribute name="Mode" default="HalfUp">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="HalfUp"/>
+          <xs:enumeration value="HalfDown"/>
+          <xs:enumeration value="HalfToEven"/>
+          <xs:enumeration value="Truncate"/>
+          <xs:enumeration value="Ceiling"/>
+          <xs:enumeration value="Floor"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="ClampStage">
+    <xs:attribute name="Low" type="xs:double"/>
+    <xs:attribute name="High" type="xs:double"/>
+    <xs:attribute name="OnViolation" default="Clamp">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Clamp"/>
+          <xs:enumeration value="Quality"/>
+          <xs:enumeration value="Reject"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="DeadbandStage">
+    <xs:attribute name="Abs" type="xs:double"/>
+    <xs:attribute name="Percent" type="xs:double"/>
+  </xs:complexType>
+
+  <xs:complexType name="BitUnpackStage">
+    <xs:attribute name="Bit" type="xs:unsignedInt"/>
+    <xs:attribute name="Mask" type="xs:unsignedLong"/>
+    <xs:attribute name="Shift" type="xs:unsignedInt" default="0"/>
+  </xs:complexType>
+
+  <xs:complexType name="BcdStage">
+    <xs:attribute name="Digits" type="xs:unsignedInt" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="SwapStage">
+    <xs:attribute name="Words" type="xs:boolean" default="false"/>
+    <xs:attribute name="Bytes" type="xs:boolean" default="false"/>
+    <xs:attribute name="Nibbles" type="xs:boolean" default="false"/>
+  </xs:complexType>
+
+  <xs:complexType name="UnitConvertStage">
+    <xs:attribute name="From" type="xs:string" use="required"/>
+    <xs:attribute name="To" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="TrimStage">
+    <xs:attribute name="Chars" type="xs:string"/>
+  </xs:complexType>
+
+  <xs:complexType name="ReplaceStage">
+    <xs:attribute name="Pattern" type="xs:string" use="required"/>
+    <xs:attribute name="With" type="xs:string" default=""/>
+    <xs:attribute name="Regex" type="xs:boolean" default="false"/>
+    <xs:attribute name="IgnoreCase" type="xs:boolean" default="false"/>
+    <xs:attribute name="Count" type="xs:int" default="-1"/>
+  </xs:complexType>
+
+  <xs:complexType name="RegexExtractStage">
+    <xs:attribute name="Pattern" type="xs:string" use="required"/>
+    <xs:attribute name="Group" type="xs:int" default="1"/>
+    <xs:attribute name="OnNoMatch" default="Keep">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Keep"/>
+          <xs:enumeration value="Empty"/>
+          <xs:enumeration value="Quality"/>
+          <xs:enumeration value="Reject"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="CaseStage">
+    <xs:attribute name="Mode" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Upper"/>
+          <xs:enumeration value="Lower"/>
+          <xs:enumeration value="Title"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="PadStage">
+    <xs:attribute name="Length" type="xs:unsignedInt" use="required"/>
+    <xs:attribute name="Char" type="xs:string" default=" "/>
+    <xs:attribute name="Side" default="Left">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Left"/>
+          <xs:enumeration value="Right"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="SubstringStage">
+    <xs:attribute name="Start" type="xs:int" use="required"/>
+    <xs:attribute name="Length" type="xs:int" default="-1"/>
+  </xs:complexType>
+
+  <xs:complexType name="SplitStage">
+    <xs:attribute name="Separator" type="xs:string" use="required"/>
+    <xs:attribute name="Index" type="xs:int" default="-1"/>
+  </xs:complexType>
+
+  <xs:complexType name="JoinStage">
+    <xs:attribute name="Separator" type="xs:string" default=""/>
+  </xs:complexType>
+
+  <xs:complexType name="MapStage">
+    <xs:annotation>
+      <xs:documentation>To に**翻訳文字列を入れない**（→ §4.6.9）。</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="Entry" maxOccurs="unbounded" form="unqualified">
+        <xs:complexType>
+          <xs:attribute name="From" type="xs:string" use="required"/>
+          <xs:attribute name="To" type="xs:string" use="required"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="Default" type="xs:string"/>
+    <xs:attribute name="IgnoreCase" type="xs:boolean" default="false"/>
+  </xs:complexType>
+
+  <xs:complexType name="NormalizeStage">
+    <xs:attribute name="Form" default="NFC">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="NFC"/>
+          <xs:enumeration value="NFD"/>
+          <xs:enumeration value="NFKC"/>
+          <xs:enumeration value="NFKD"/>
+          <xs:enumeration value="FullWidthToHalf"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="UnescapeStage">
+    <xs:attribute name="Format" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Hex"/>
+          <xs:enumeration value="Base64"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="TruncateStage">
+    <xs:attribute name="MaxLength" type="xs:unsignedInt" use="required"/>
+    <xs:attribute name="Ellipsis" type="xs:string"/>
+  </xs:complexType>
+
+  <xs:complexType name="CastStage">
+    <xs:attribute name="To" type="xs:string" use="required"/>
+    <xs:attribute name="Rounding" default="HalfToEven">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="HalfUp"/>
+          <xs:enumeration value="HalfToEven"/>
+          <xs:enumeration value="Truncate"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="QualityOverrideStage">
+    <xs:attribute name="When" type="xs:string" use="required"/>
+    <xs:attribute name="Quality" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="TimestampShiftStage">
+    <xs:attribute name="OffsetMs" type="xs:long" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="ConditionStage">
+    <xs:attribute name="When" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="AggregateStage">
+    <xs:attribute name="Function" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Average"/>
+          <xs:enumeration value="Max"/>
+          <xs:enumeration value="Min"/>
+          <xs:enumeration value="Count"/>
+          <xs:enumeration value="StdDev"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="WindowMs" type="xs:unsignedLong" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="ScriptStage">
+    <xs:annotation>
+      <xs:documentation>純関数でなければならない（→ §4.6.5）。</xs:documentation>
+    </xs:annotation>
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="Source" type="xs:string"/>
+        <xs:attribute name="Timeout" type="xs:string" default="5ms"/>
+        <xs:attribute name="LimitStatements" type="xs:unsignedInt" default="10000"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <!-- ============ 計装属性 ============ -->
+
+  <xs:complexType name="EngineeringUnitsType">
+    <xs:attribute name="Symbol" type="xs:string" use="required"/>
+    <xs:attribute name="NamespaceIndex" type="xs:unsignedInt" default="0"/>
+    <xs:attribute name="UnitId" type="xs:int"/>
+  </xs:complexType>
+
+  <xs:complexType name="RangeType">
+    <xs:attribute name="Low" type="xs:double" use="required"/>
+    <xs:attribute name="High" type="xs:double" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="AlarmLimitsType">
+    <xs:attribute name="Low" type="xs:double"/>
+    <xs:attribute name="High" type="xs:double"/>
+    <xs:attribute name="CriticalLow" type="xs:double"/>
+    <xs:attribute name="CriticalHigh" type="xs:double"/>
+  </xs:complexType>
+
+  <!-- ============ 状態機械・シーン・操作 ============ -->
+
+  <xs:complexType name="StateMachineType">
+    <xs:sequence>
+      <xs:element name="State" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="Id" type="xs:unsignedInt" use="required"/>
+          <xs:attribute name="Name" type="xs:string" use="required"/>
+          <xs:attribute name="Transition" type="xs:string"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="SceneObjectType">
+    <xs:attribute name="Model" type="xs:string" use="required"/>
+    <xs:attribute name="NodeName" type="xs:string"/>
+    <xs:attribute name="Position" type="uaether:Vec3" default="0,0,0"/>
+    <xs:attribute name="Rotation" type="uaether:Vec3" default="0,0,0"/>
+    <xs:attribute name="Scale" type="uaether:Vec3" default="1,1,1"/>
+  </xs:complexType>
+
+  <xs:complexType name="StateMappingType">
+    <xs:sequence>
+      <xs:element name="State" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="Value" type="xs:string" use="required"/>
+          <xs:attribute name="Label" type="xs:string"/>
+          <xs:attribute name="Color" type="uaether:Color"/>
+          <xs:attribute name="Animation" type="xs:string"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="Variable" type="uaether:NodeIdString" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="OperationType">
+    <xs:attribute name="RequiresConfirmation" type="xs:boolean" default="false"/>
+    <xs:attribute name="Permission" type="xs:string"/>
+    <xs:attribute name="RequiresSecondApproval" type="xs:boolean" default="false"/>
+  </xs:complexType>
+
+</xs:schema>
+
+

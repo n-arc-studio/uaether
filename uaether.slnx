@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Uaether.AddressSpace/Uaether.AddressSpace.csproj" />
+    <Project Path="src/Uaether.Cli/Uaether.Cli.csproj" />
+    <Project Path="src/Uaether.Core/Uaether.Core.csproj" />
+    <Project Path="src/Uaether.Drivers.Abstractions/Uaether.Drivers.Abstractions.csproj" />
+    <Project Path="src/Uaether.Drivers.Modbus/Uaether.Drivers.Modbus.csproj" />
+    <Project Path="src/Uaether.Drivers.Virtual/Uaether.Drivers.Virtual.csproj" />
+    <Project Path="src/Uaether.Host/Uaether.Host.csproj" />
+    <Project Path="src/Uaether.Scripting/Uaether.Scripting.csproj" />
+    <Project Path="src/Uaether.Server/Uaether.Server.csproj" />
+    <Project Path="src/Uaether.Transforms/Uaether.Transforms.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Uaether.AddressSpace.Tests/Uaether.AddressSpace.Tests.csproj" />
+    <Project Path="tests/Uaether.Core.Tests/Uaether.Core.Tests.csproj" />
+    <Project Path="tests/Uaether.Drivers.Tests/Uaether.Drivers.Tests.csproj" />
+    <Project Path="tests/Uaether.Server.Tests/Uaether.Server.Tests.csproj" />
+    <Project Path="tests/Uaether.Transforms.Tests/Uaether.Transforms.Tests.csproj" />
+  </Folder>
+</Solution>
