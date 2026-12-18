@@ -63,7 +63,7 @@
             │        └───────────────────────────────────────┘
             ▼
 ┌─────────────────────────────────────────────────────────────┐
-│                  uaether-core (.NET 8)                       │
+│                  uaether-core (.NET 9)                       │
 │                                                              │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐   │
 │  │ AddressSpace │  │  UaServer    │  │  ConfigStore     │   │
@@ -132,6 +132,8 @@ uaether/
 │   ├── Uaether.FileTransfer/          # FileNode / IFileTransferDriver
 │   ├── Uaether.Update/                # UpdateAgent（OTA・A/B スイッチオーバー）
 │   ├── Uaether.Diagnostics/           # ServerDiagnostics / /healthz / /metrics
+│   ├── Uaether.Scripting/             # Jint/Lua エンジン + ua.* API + サンドボックス（→ §8.4.12）
+│   ├── Uaether.L10n/                  # リソース読込、ICU、フォールバック鎖、LocalizedText 解決（→ §12.7）
 │   ├── Uaether.Backup/                # IBackupService（整合スナップショット・DR）
 │   ├── Uaether.Web/                   # 組み込み Web 管理コンソール + REST
 │   ├── Uaether.Cli/                   # uaether-cli
@@ -163,6 +165,17 @@ uaether/
 │   ├── uaether-addressspace.xsd       # uaether 拡張スキーマ
 │   ├── update-manifest.schema.json    # 配信マニフェスト
 │   └── nodeset2.xsd                   # OPC UA 標準（参照）
+├── resources/
+│   ├── l10n/                          # 多言語リソース（→ §12.7.3）
+│   │   ├── uaether.<culture>.json
+│   │   ├── errors.<culture>.json
+│   │   ├── nodes.<culture>.json
+│   │   ├── units.<culture>.json
+│   │   └── _meta.json
+│   ├── fonts/                         # Noto Sans / CJK / Arabic / Thai / Devanagari（OFL）
+│   └── glossary.csv                   # 翻訳用語集（→ §12.7.8）
+├── scripts/                           # ユーザー追加のメソッド内装スクリプト（→ §8.4.12）
+│   └── <line>/<method>.js | .lua
 ├── LICENSE                            # uaether 本体のライセンス
 ├── THIRD-PARTY-NOTICES.md             # 依存ライセンス一覧（CI で自動生成）
 ├── LICENSE_POLICY.md                  # §7.0 の運用ルール
@@ -532,7 +545,7 @@ public interface IPlatformServices
 | 観点 | Godot 4 |
 |---|---|
 | ライセンス | **MIT**。エンジン・エディタ・ランタイムすべて再配布自由。§7.0 に完全準拠 |
-| 言語 | C#（GodotSharp / .NET 8）。バックエンドと同じ言語・型を共有できる |
+| 言語 | C#（GodotSharp / .NET 9）。バックエンドと同じ言語・型を共有できる |
 | 3D | Vulkan（Forward+）/ OpenGL（Compatibility）。glTF 2.0 ネイティブ対応 |
 | Win/Linux | 両対応。Linux ネイティブが強い |
 | シーン形式 | `.tscn`（テキスト）→ **差分管理しやすい** |
@@ -632,7 +645,7 @@ public interface ISceneHost
 | 値連動 | gRPC ストリームの値で色・アニメーションが変わる遅延 < 100 ms |
 | Win/Linux ビルド | 両ターゲットで `--headless --export-release` が CI で成功 |
 | Vulkan フォールバック | Compatibility レンダラーで同一シーンが表示できる |
-| C# 安定性 | .NET 8 エクスポートでメモリリークなし（1 時間稼働） |
+| C# 安定性 | .NET 9 エクスポートでメモリリークなし（1 時間稼働） |
 | 日本語表示 | Noto Sans CJK/JP でフォント崩れなし |
 
 ---
@@ -846,6 +859,8 @@ public interface IBus : IAsyncDisposable
 | Apache 2.0 | ○ | NOTICE ファイル同梱、特許条項 |
 | **MPL 2.0** | ○ | 変更したファイルのソース公開のみ。アプリ全体はクローズ可 |
 | **LGPL 2.1 / 3** | ○ | **動的リンク必須**。ライブラリ差し替え可能性を提供。変更時はソース公開 |
+| **SIL OFL 1.1** | ○ | フォント同梱・再配布自由。フォント単体の再販売のみ不可（→ §12.7.6） |
+| Unicode License / MIT | ○ | ICU データ・整形ライブラリ |
 | 自社コード | ○ | — |
 
 #### 禁止ライセンス
@@ -938,7 +953,7 @@ plugins/                                ← 顧客・パートナーが配置
 
 | 依存 | 用途 | ライセンス | 同梱形式 |
 |---|---|---|---|
-| .NET 8 Runtime | 実行基盤 | MIT / Apache 2.0 | 自己包含 or 共有 |
+| .NET 9 Runtime | 実行基盤 | MIT / Apache 2.0 | 自己包含 or 共有 |
 | OPCFoundation.NetStandard | UA サーバー / クライアント | MIT | NuGet |
 | NModbus (v4) | Modbus TCP / RTU | MIT | NuGet |
 | S7NetPlus (S7.Net) | Siemens S7comm | MIT | NuGet |
@@ -949,7 +964,11 @@ plugins/                                ← 顧客・パートナーが配置
 | Microsoft.Data.Sqlite | 設定・監査・履歴 | MIT | NuGet |
 | Serilog | ロギング | Apache 2.0 | NuGet |
 | YamlDotNet / JsonSchema.Net | 設定検証 | MIT | NuGet |
-| Lua (NLua) or 自社 DSL | 仮想設備スクリプト | MIT | NuGet |
+| **Jint** | メソッドスクリプト（既定エンジン、→ §8.4.12） | **MIT** | NuGet（純 C#・ネイティブ依存なし） |
+| NLua / KeraLua（Lua 5.4） | スクリプトオプション、仮想設備 | MIT | NuGet + ネイティブ |
+| **ICU（.NET globalization data）** | 多言語・多通貨フォーマット（→ §12.7） | MIT / Unicode | ランタイム同梱（`InvariantGlobalization` 禁止） |
+| **Noto Sans / CJK / Arabic / Thai / Devanagari** | 全言語表示（→ §12.7.6） | **SIL OFL 1.1** | フォント同梱 |
+| HarfBuzz | RTL・連結文字整形 | MIT / OFL | Godot 内蔵 / NuGet |
 | **Godot Engine 4** | クライアント描画（3D） | **MIT** | ランタイム同梱（再配布自由） |
 | **Blazor / Babylon.js** | Web UI・2D HMI | Apache 2.0 / MIT | NuGet / npm |
 
@@ -972,7 +991,7 @@ plugins/                                ← 顧客・パートナーが配置
 | 項目 | 内容 |
 |---|---|
 | Godot Engine | MIT（SFC によるガバナンス）。ランタイム同梱自由 |
-| Mono / .NET 8 ビルド | Godot の .NET サポートは Mono。Mono は MIT。再配布可 |
+| Mono / .NET 9 ビルド | Godot の .NET サポートは Mono。Mono は MIT。再配布可 |
 | アドオン | `addons/` に入れるものは**個別にライセンス確認**。CI で検査 |
 | 同梱アセット | CC0 / CC-BY のみ使用。CC-BY は表示クレジット必須 |
 | 商標 | "Godot" 名称・ロゴの使用は Godot 商標ポリシーに従う（「Godot を使用」表記） |
@@ -1074,6 +1093,8 @@ OPC UA クライアントとして接続する外部システム（SCADA / MES /
 | History Delete Service | ○ | `DeleteRawModifications` / `DeleteAtTime` / `DeleteValues` |
 | History Read Modify Service | ○ | `ReadModify` / `ReadAtTimeModified` / `ReadProcessedModified` |
 | Audit | ○ | AuditServer / AuditClient / AuditMethodCall / AuditSessionEvent |
+| **Method Call Service** | ○ | `Call` / `CallMulti`、`Arguments` 宣言、`UserExecutable`、スクリプト内装 → §8.4.11 / §8.4.12 |
+| **SupportedLocales / AcceptLanguageList** | ○ | 多言語 `LocalizedText` 解決 → §12.7.4 |
 | Alarm & Condition | △ | Phase 6（Event で先行実装） |
 | Server / ServerDiagnostics | ○ | → §12.1 |
 | Discovery Service | ○ | `FindServers` / `GetEndpoints` / LDS 登録 → §8.4.10 |
@@ -1341,6 +1362,211 @@ uaether 自身と設定・モデルをインターネットから自動配信・
 
 ---
 
+#### 8.4.11 メソッド呼び出し（Method Call）
+
+OPC UA の `Call` サービスを第一級機能として実装する。**設備操作（起動・停止・
+リセット・レシピ切替）はすべてメソッド経由**とし、クライアントが生の書き込みを
+行わない設計を原則とする（→ §9.1）。
+
+##### 8.4.11.1 準拠範囲
+
+| 項目 | 方針 |
+|---|---|
+| `CallService` | 単一 / 複数（`CallMultiRequest`）両対応 |
+| `MethodsNode` | 各 Object 型ノードに `HasComponent` で接続。`Executable` / `UserExecutable` を RBAC で制御 |
+| 引数型 | `Arguments`（`Argument[]`）を NodeSet2 に正確に宣言。クライアントが引数型を静的に解決できる |
+| 戻り値 | `OutputArguments` + `StatusCode`。失敗時は `CallMethodResult` に per-method の StatusCode を返す |
+| `MethodVersion` | メソッド定義のバージョンを保持。旧クライアントとの互換判定に使用（→ §12.5） |
+| `Resumable` | **Phase 6**。長時間操作（モーター暖機等）は resumable call で中断・再開可能に |
+| 監査 | 全呼び出しを `AuditMethodCallEvent` に Input / Output / 実行時間 / 呼び出し元を記録（→ §8.4.7） |
+
+##### 8.4.11.2 メソッド実装の 3 方式
+
+| 方式 | 用途 | 実装 |
+|---|---|---|
+| **A. ドライバ直写し** | 単一の書き込みで済む単純操作（`Start` → `DB100.DBX0.0 = true`） | XML の `uaether:DriverMapping` + `WriteValue`。宣言のみで完結 |
+| **B. 組込みハンドラ** | サーバー標準機能（設定適用、バックアップ、診断収集） | C# で `IMethodHandler` を実装し登録 |
+| **C. スクリプト** | **ユーザーが後から追加できる業務ロジック**（手順制御、条件分岐、複数設備の連動） | → §8.4.12 |
+
+方式 A / B / C は**同じ NodeSet2 定義・同じ `Call` インターフェース**で公開されるため、
+外部 OPC UA クライアントから見分けはつかない。これが「操作の統一」の要点。
+
+```xml
+<!-- 方式 A：宣言のみ -->
+<uaether:Node NodeId="ns=1;i=1100" BrowseName="1:Start" NodeClass="Method"
+              ParentNodeId="ns=1;i=1001">
+  <uaether:DriverMapping DeviceId="plc-s7-001" WriteTarget="DB100.DBX0.0" WriteValue="true"/>
+  <uaether:Operation RequiresConfirmation="true" Permission="operator.line01.start"/>
+</uaether:Node>
+
+<!-- 方式 C：スクリプト -->
+<uaether:Node NodeId="ns=1;i=1101" BrowseName="1:ChangeRecipe" NodeClass="Method"
+              ParentNodeId="ns=1;i=1001">
+  <uaether:Arguments>
+    <Argument Name="RecipeId"  DataType="String"  Direction="Input"/>
+    <Argument Name="Result"    DataType="Boolean" Direction="Output"/>
+    <Argument Name="Message"   DataType="String"  Direction="Output"/>
+  </uaether:Arguments>
+  <uaether:Script Source="scripts/line01/change_recipe.js" Timeout="15s"/>
+  <uaether:Operation RequiresConfirmation="true"
+                     RequiresApproval="true"
+                     Permission="operator.line01.recipe"/>
+</uaether:Node>
+```
+
+##### 8.4.11.3 実行時契約
+
+- **権限**：`UserExecutable` は RBAC の `Call` 権限で判定。不足時は `BadUserAccessDenied`
+  を返し、**監査には失敗も記録**する
+- **確認 / 承認**：`RequiresConfirmation` はクライアントが `uaether:Confirmation` を
+  引数に含めないと実行しない。`RequiresApproval` は 4 目原則で承認待ち（→ §9.6）
+- **同時実行**：メソッドは既定で**同一 Object 内で排他**（`MethodLock`）。
+  起動と停止が同時に走らないことを保証。設定で `Reentrant` に変更可
+- **タイムアウト**：メソッド単位（既定 10 秒、スクリプトは §8.4.12 の上限内）。
+  超過は `BadTimeout` + 監査 + `MethodTimeoutEvent`
+- **可逆性**：メソッドは `uaether:Undoable="true"` を宣言でき、Undo 用の逆操作を
+  登録する（→ §5.2 Undo/Redo）。設備操作の Undo は「もう一方の操作を行う」ではなく
+  **状態の再確認付き**で実行する
+- **品質連動**：メソッド実行中に設備が切断したら即 `BadNoCommunication` で中断
+
+#### 8.4.12 メソッド実装：スクリプトエンジン
+
+**目的**：サーバーを再ビルド・再配布せずに、ユーザー（現場エンジニア / SIer）が
+メソッドの内部処理を後から追加できること。
+
+##### 8.4.12.1 エンジンの選定
+
+§7.0 のライセンスポリシー（フリーに配布可能）を満たすもののみ採用する。
+
+| エンジン | ライセンス | 判定 |
+|---|---|---|
+| **Jint**（純 C# の JavaScript インタプリタ、ECMA-262） | **MIT** | **採用（既定）**。ネイティブ依存なしで Win/Linux 同一、サンドボックス制御が成熟 |
+| NLua / KeraLua（Lua 5.4） | MIT | **オプション**。組込み機器・既存 Lua 資産向け。Lua はネイティブバイナリ同梱が必要 |
+| Roslyn C# Scripting | MIT | **不採用**。ホスト API への到達性が強くサンドボックスが困難、コンパイル負荷大 |
+| QuickJS ラッパー | MIT / LGPL 3 dual | 不採用。Jint で十分。LGPL 選択時は差し替え可能性の追加コスト |
+
+> **JavaScript を既定とする理由**：現場の技術者が最も多く、Web 管理コンソール
+> （§12.3）と同じ言語でツールが共有できる。Lua は「軽量・組込み」用途の
+> オプションとして併存させ、**同一の `ua.*` API を両エンジンに提供する**。
+
+##### 8.4.12.2 サンドボックス
+
+スクリプトは**信頼されていないコード**として扱う。
+
+| 制御 | Jint 設定 |
+|---|---|
+| 実行時間 | `TimeoutInterval`（既定 10 秒、ノード設定で最大 60 秒） |
+| 命令数 | `LimitStatements`（既定 1,000,000）で無限ループを遮断 |
+| メモリ | `LimitMemory`（既定 16 MB）で OOM を防ぐ |
+| ホストアクセス | `AllowClr(false)` / `AllowClrTypeAccess(false)`。**.NET 型へはアクセス不可** |
+| 組み込みオブジェクト | `Object` / `Array` / `JSON` / `Math` / `Date` のみ。`RegExp` は無効化可 |
+| ファイル / ネットワーク | **既定で全面禁止**。`ua.fs` / `ua.http` は設定で明示的に有効化し、その場合もホワイトリスト制 |
+| 例外 | タイムアウト・上限超過は `BadTimeout` / `BadInternalError` に変換して UA に返す |
+| 監査 | スクリプトの**変更・削除・適用**も監査対象（→ §9.7 21 CFR Part 11 のソフトウェア検証） |
+
+##### 8.4.12.3 スクリプトから使える API
+
+スクリプトに公開するのは **`ua` オブジェクトのみ**。これ以外に外部世界への経路はない。
+
+```javascript
+// scripts/line01/change_recipe.js
+// 引数は arguments 配列、戻り値は return 値（OutputArguments に順序で対応）
+
+const recipeId = arguments[0];
+
+// ── 設備通信（読み書き）────────────────────────────────────────
+// ノード ID 経由（uaether アドレス空間の任意のノード）
+const current = await ua.read('ns=1;i=1010');                 // → { value, statusCode, sourceTimestamp }
+await ua.write('ns=1;i=1010', 0);                             // 停止コマンド
+const batch = await ua.readAll(['ns=1;i=1002', 'ns=1;i=1003']);
+
+// 生アドレス経由（ドライバの NodeMapping を直接指定）
+const raw = await ua.readDevice('plc-modbus-001', { registerType: 'Holding', address: '40001' });
+await ua.writeDevice('plc-s7-001', { registerType: 'DB', address: 'DB100.DBW4', value: 1234 });
+
+// 下位設備のメソッドを呼ぶ（設備間の連動）
+const ok = await ua.callDevice('plc-s7-001', 'ns=2;i=5001', [recipeId]);
+
+// ── 条件待ち（ポーリング）──────────────────────────────────────
+const reached = await ua.waitFor('ns=1;i=1010', v => v === 1, {
+  timeout: '10s', interval: '100ms'
+});
+if (!reached) {
+  ua.log.warn(`Recipe ${recipeId}: 稼働状態への遷移がタイムアウト`);
+  return [false, '状態遷移タイムアウト'];
+}
+
+// ── ログ ───────────────────────────────────────────────────────
+ua.log.info('...')   // Debug / Info / Warn / Error
+ua.log.tag('recipe');            // 出力にタグを付与（フィルタ・検索用）
+ua.audit('RecipeChanged', { recipeId, user: ua.user.name });  // 監査ログへ直接書く
+
+// ── 環境 ───────────────────────────────────────────────────────
+ua.user            // { name, roles, sessionId }   呼び出し元
+ua.nodeId          // 実行中のメソッドの NodeId
+ua.parentId        // 所属 Object の NodeId
+ua.now()           // サーバー時刻（UTC。ローカル時計に依存しない）
+ua.config('line01.max_speed')   // 設定の読み取り（書き込み不可）
+ua.raiseEvent('uaether:StateChangeEvent', { NewState: 1 });    // イベント配信
+ua.sleep(100);     // 非同期スリープ（サーバーのスレッドを止めない）
+ua.abort();        // 明示的な中断（CancellationToken と連動）
+
+return [true, `Recipe ${recipeId} 適用完了`];
+```
+
+**API 一覧**
+
+| API | 種別 | 説明 |
+|---|---|---|
+| `ua.read(nodeId)` | async | アドレス空間のノードを読む。`{ value, statusCode, sourceTimestamp }` |
+| `ua.readAll(nodeIds[])` | async | 一括読み（ドライバのバッチ読みを利く） |
+| `ua.write(nodeId, value)` | async | ノード書き込み。**`Write` 権限が必要**。書き込み無効時は `BadWriteNotPermitted` |
+| `ua.readDevice(deviceId, mapping)` | async | 生アドレス読み。`mapping` は `DriverMapping` と同形 |
+| `ua.writeDevice(deviceId, mapping, value)` | async | 生アドレス書き込み。同上の権限チェック |
+| `ua.callDevice(deviceId, methodNodeId, args)` | async | 下位設備のメソッド呼び出し（設備間連動） |
+| `ua.waitFor(nodeId, predicate, opts)` | async | 条件成立までポーリング。タイムアウトで `false` |
+| `ua.sleep(ms)` | async | 非同期待機。サーバーをブロックしない |
+| `ua.abort()` | sync | 実行中断。呼び出し元の `CancellationToken` と連動 |
+| `ua.log.debug/info/warn/error(msg)` | sync | 構造化ログ（Serilog へ）。レベル・タグ・相関 ID 付き |
+| `ua.log.tag(name)` | sync | 以降の出力にタグ付与 |
+| `ua.audit(eventType, data)` | sync | 監査ログへ直接追記。**消去不可**（→ §9.3） |
+| `ua.raiseEvent(type, data)` | sync | uaether イベントを配信（→ §8.4.3） |
+| `ua.user` / `ua.nodeId` / `ua.parentId` | prop | 実行コンテキスト |
+| `ua.now()` | sync | サーバー UTC 時刻（→ §12.2） |
+| `ua.config(key)` | sync | 設定読み取りのみ |
+| `ua.fs` / `ua.http` | — | **既定で未定義**。設定で有効化し、ホワイトリスト制 |
+
+**設計上の約束**
+
+- **すべての設備通信 API は非同期**。同期 API を提供するとサーバーのスレッドを
+  枯渇させるため、意図的に用意しない
+- **書き込み系 API は RBAC を必ず通過する**。スクリプトが権限を越える経路を作らない
+  （スクリプト実行権限 `Call` と、スクリプト内の書き込み権限 `Write` は**別々に**判定）
+- **品質・タイムスタンプを保持**。`ua.read` の戻り値に `statusCode` を含め、
+  スクリプトが「読めたが品質 Bad」を見落とさない
+- **テスト可能にする**。`ua` API をモックできるテストハーネス（`uaether-cli script test`）を用意
+
+##### 8.4.12.4 スクリプトの保存・配布・検証
+
+| 項目 | 方針 |
+|---|---|
+| 保存 | ConfigStore（SQLite）に保存し、`scripts/` にエクスポート。NodeId と紐付け |
+| バージョン | 全変更を履歴化（→ §10.2）。旧バージョンへロールバック可能 |
+| 検証 | 保存時に**静的解析**（構文、未定義 API 参照、禁止 API 使用）+ **dry-run**（モック `ua` で実行） |
+| 署名 | 本番適用時は Ed25519 署名を要求可能（→ §8.4.9 と同じ鍵基盤）。無署名は開発環境のみ |
+| ホットリロード | ノードの再読み込みで反映。**サーバー再起動不要** |
+| 配布 | 配信マニフェスト（§8.4.9）にスクリプトを含めれば、OTA で一括配布可能 |
+| 実行ログ | 呼び出しごとにスクリプト出力を監査ログに紐付けて保存（トレーサビリティ） |
+| 言語 | JS / Lua で**同一の `ua` API**。エンジン差は `ua.engine` で参照可能 |
+
+##### 8.4.12.5 仮想設備との関係
+
+§11 の仮想設備シミュレータも**同じスクリプトエンジン**を使う（挙動定義スクリプト）。
+スクリプト実行基盤・サンドボックス・ログを共有することで、
+「仮想設備で動作確認した手順を、実設備のメソッドにそのまま移植できる」ことを保証する。
+
+---
+
 ## 9. セキュリティ・権限・監査
 
 ### 9.1 原則
@@ -1357,9 +1583,26 @@ public sealed class Permission
 {
     public string Id { get; init; }              // "operator.line01.start"
     public string DisplayName { get; init; }
-    public PermissionType Type { get; init; }    // Read / Write / Call / FileRead /
-                                                 // FileWrite / Update / Admin
+    public PermissionType Type { get; init; }    // Read / Write / Call / ScriptEdit /
+                                                 // FileRead / FileWrite / Update / Admin
 }
+```
+
+**権限型の意味**
+
+| 型 | 意味 |
+|---|---|
+| `Read` | ノード値の読み取り |
+| `Write` | ノード値の書き込み（→ §9.1 で既定無効） |
+| `Call` | メソッド呼び出し（`Executable` / `UserExecutable` に反映） |
+| `ScriptEdit` | **スクリプトの新規作成・変更・削除・適用**（→ §8.4.12）。`Call` とは別。現場の業務ロジック変更は実質的なプログラム変更であり、操作権限より厳格に管理する |
+| `FileRead` / `FileWrite` | FileNode 転送（→ §8.4.8） |
+| `Update` | OTA 適用（→ §8.4.9） |
+| `Admin` | ユーザー・権限・設定の管理 |
+
+> **重要**：スクリプト実行時、`ua.write` は**呼び出し元の `Write` 権限**で判定する。
+> `Call` 権限だけではスクリプト内の書き込みは許可されない（権限昇格を防ぐ、→ §8.4.12.3）。
+> 同様に `ua.callDevice` は下位ノードの `Call` 権限が必要。
 
 public interface IAuthorizationService
 {
@@ -1517,7 +1760,9 @@ public interface IBackupService
 ## 11. 仮想設備シミュレータ
 
 - `Uaether.Drivers.Virtual` として実装（`IReadableDriver` / `IWritableDriver` / `ICallableDriver`）
-- 設定で挙動を定義：定数、ランダム、正弦波、シグナルジェネレータ、スクリプト（Lua）
+- 設定で挙動を定義：定数、ランダム、正弦波、シグナルジェネレータ、スクリプト
+- **スクリプトは §8.4.12 のエンジン・`ua` API・サンドボックスを共有する**。
+  仮想設備で検証した手順を、実設備のメソッド内装へそのまま移植できる
 - 実設備と同じインターフェースのため、上層コードは区別不要
 - デジタルツインの動作検証・UI 開発・デモに使用
 
@@ -1616,7 +1861,7 @@ SSH のみの環境でも運用可能にする。
 
 | 項目 | 内容 |
 |---|---|
-| ローカライズ | 日 / 英（拡張可）。UA の `LocalizedText` と連動し、ノード名も多言語 |
+| ローカライズ | 多言語対応（→ §12.7）。UA の `LocalizedText` と連動し、ノード名も多言語 |
 | フォント | Noto Sans CJK/JP 同梱。スケーリング、高 DPI |
 | 入力 | マウス / タッチ / キーボードレス（工場 HMI）。Godot Input Map で統一 |
 | 表示モード | kiosk / フルスクリーン / マルチモニター / 大屏 HMI |
@@ -1630,6 +1875,187 @@ SSH のみの環境でも運用可能にする。
 - クライアント側フェイルオーバー（`RedundantServerSet`）
 - 設定・監査のレプリケーション（SQLite の WAL レプリケーションまたは外部 DB）
 - 設備接続の二重化はプロトコル依存（Modbus は二重 NIC、EtherNet/IP は CIP シンクロナイザ）
+
+### 12.7 多言語対応（i18n / l10n）
+
+工場システムは**設置国の言語で使われなければ価値を持たない**。日英に留めず、
+製造業の集積地の言語を**製品出荷時に同梱**する。翻訳は後付けのオマケではなく、
+UI 設計の初期制約として扱う。
+
+#### 12.7.1 対象言語
+
+**Tier 1（出荷時に同梱。CI で全言語ビルドを検証）**
+
+| コード | 言語 | 文字体系 | 方向 | 主な設置地 |
+|---|---|---|---|---|
+| `ja-JP` | 日本語 | 漢字 / ひらがな / カタカナ | LTR | 日本 |
+| `en-US` | 英語 | ラテン | LTR | 米国・国際標準・**フォールバック言語** |
+| `zh-CN` | 簡体字中国語 | ハンシ | LTR | 中国 |
+| `zh-TW` | 繁体字中国語 | ハンツ | LTR | 台湾 |
+| `ko-KR` | 韓国語 | ハングル | LTR | 韓国 |
+| `de-DE` | ドイツ語 | ラテン + 変音 | LTR | ドイツ |
+| `fr-FR` | フランス語 | ラテン + アクセント | LTR | フランス |
+| `es-ES` | スペイン語 | ラテン + ñ | LTR | スペイン・メキシコ |
+| `es-MX` | スペイン語（メキシコ） | 同上 | LTR | メキシコ |
+| `it-IT` | イタリア語 | ラテン | LTR | イタリア |
+| `pt-BR` | ポルトガル語（ブラジル） | ラテン + セーダ | LTR | ブラジル |
+| `ru-RU` | ロシア語 | キリル | LTR | ロシア・CIS |
+| `tr-TR` | トルコ語 | ラテン + 点付き | LTR | トルコ |
+| `id-ID` | インドネシア語 | ラテン | LTR | インドネシア |
+| `vi-VN` | ベトナム語 | ラテン + 多段アクセント | LTR | ベトナム |
+| `th-TH` | タイ語 | タイ文字（**母音上下・声調**） | LTR | タイ |
+| `hi-IN` | ヒンディー語 | デーヴァーナーガリー | LTR | インド |
+| `ar-SA` | アラビア語 | アラビア文字（**連結**） | **RTL** | サウジ・UAE・中東 |
+
+**Tier 2（リソース同梱、翻訳品質は継続改善）**
+
+`pl-PL` `cs-CZ` `nl-NL` `sv-SE` `da-DK` `fi-FI` `nb-NO` `uk-UA` `ro-RO` `hu-HU`
+`el-GR` `he-IL`（RTL）`ms-MY` `fa-IR`（RTL）
+
+> **フォールバック鎖**：`请求言語 → 同言語群（例 `es-MX`→`es-ES`）→ `en-US` → キー文字列`。
+> **空文字や「???」を表示しない**。未翻訳はキーをそのまま出す（現場で気づけるため）。
+
+#### 12.7.2 アーキテクチャの原則
+
+| 原則 | 内容 |
+|---|---|
+| **文字列をコードに書かない** | 全 UI 文字列はキー参照。日本語リテラルをハードコードしない（CI の lint で検知） |
+| **単数形／複数形を構造化** | `{count, plural, one {...} other {...}}` の ICU MessageFormat。言語ごとに複数形規則が違う（ロシア語・ポーランド語は 3 形、日本語は 1 形） |
+| **連結で文を作らない** | `"設定" + name + "を適用"` は語順が言語ごとに崩れる。**プレースホルダ付きの完全文**で定義 |
+| **フォーマットは ICU に委譲** | 数値・日付・通貨・パーセンテージは自前書式化を禁止し `CultureInfo` / `Intl` を使う |
+| **論理 ID は翻訳しない** | `DeviceId`、`NodeId`、`BrowseName`、監査イベント種別、ログのキーは**常に原文**。表示名のみ翻訳 |
+| **実行時切替** | サーバー・クライアントとも**再起動なしで言語切替**。全画面が再描画される |
+| **言語はユーザー単位** | セッション単位。同一サーバーを複数言語のユーザーが同時利用可 |
+
+#### 12.7.3 リソース形式
+
+```
+resources/l10n/
+├── uaether.<culture>.json      # UI 文字列（キー → 翻訳）
+├── errors.<culture>.json       # エラーメッセージ（§5.3.1 の UaetherError と対応）
+├── nodes.<culture>.json        # ノード名翻訳（SymbolicName → LocalizedText.Text）
+├── units.<culture>.json        # 単位名（°C, mm/s, kg/h ...）
+└── _meta.json                  # 言語一覧・翻訳進捗・フォント設定
+```
+
+```json
+// resources/l10n/errors.ja-JP.json
+{
+  "error.device_disconnected": "設備 {deviceId} が切断されています",
+  "error.requires_approval": "この操作は承認待ちです（4 目原則）",
+  "error.tag_count": "{count, plural, one {タグ 1 件} other {タグ # 件}}",
+  "error.date_range": "{from} ～ {to}"
+}
+```
+
+| 項目 | 規則 |
+|---|---|
+| 形式 | JSON + **ICU MessageFormat**（選択・複数形・数値/日付書式） |
+| ソース言語 | `en-US` を**正**とし、`ja-JP` を同等品として並走管理 |
+| 交換形式 | 翻訳ベンダーとは **XLIFF 2.0** で入出力（業界標準。機械翻訳のプリフィル対応） |
+| 生成 | リソースは CI で `en-US` のキー一覧と突合し、**欠落キーをレポート**（欠落はビルド警告、Tier 1 はエラー） |
+| 圧縮 | クライアント配布時は使用言語のみ同梱可能（既定は全言語同梱。サイズ削減は設定） |
+
+#### 12.7.4 OPC UA `LocalizedText` との統合
+
+uaether は OPC UA サーバーとして**標準の言語機構**に準拠する。外部 UA クライアント
+（Kepware、Ignition、TIA Portal 等）が言語を要求したとき、正しく応答できることが必須。
+
+| 項目 | 実装 |
+|---|---|
+| `DisplayName` / `Description` | NodeSet2 に **`Locale` を持たせた配列**で全言語を記述。1 ノード 1 文字列にしない |
+| `SupportedLocales` | サーバー変数を全対応言語で公開 |
+| `AcceptLanguageList` | セッション作成時の優先言語リストを受け取り、`Read` / `Browse` / `TranslateBrowsePathsToNodeIds` の `LocalizedText` を**その順序で解決** |
+| 解決規則 | 完全一致 → 言語一致（`es-MX`→`es-ES`）→ `en-US` → `Locale` 指定なしの値 |
+| 既定言語 | セッションの `AcceptLanguageList` が空の場合はサーバー既定（設定、既定 `ja-JP`） |
+| ノード名の補完 | NodeSet2 に無い言語は `nodes.<culture>.json`（`SymbolicName` 基準）で**実行時に補完**。NodeSet を書き換えない |
+| NodeId 安定性 | **言語切替で NodeId は一切変わらない**（→ §4.1.1）。翻訳は表示層のみ |
+| イベント | `Event` の `LocalizedText` フィールドも同じ解決規則に従う |
+
+#### 12.7.5 ログ・監査・スクリプトの言語
+
+**保存は原文、表示時に翻訳**。遡及翻訳による監査問題を防ぐ。
+
+| 対象 | 方針 |
+|---|---|
+| 構造化ログ | **キー + 引数**で保存（`messageKey="error.device_disconnected"`, `args={deviceId:"plc-001"}`）。表示時に閲覧者の言語で再レンダリング。原文文字列も併記 |
+| 監査ログ | **翻訳しない**。発生時のキー・引数・Locale を保存。レポート出力時のみ翻訳し、**翻訳した旨をレポートに明記** |
+| スクリプトの `ua.log` | 文字列直書きを許容するが、**キー + 引数形式を推奨**（`ua.log.infoKey('recipe.timeout', { recipeId })`）。§8.4.12.3 |
+| レポート（PDF/CSV） | 出力言語を選択可能。フォント埋め込み必須（→ §12.7.6） |
+| 規制 | 21 CFR Part 11 は英語を要求するが、**設置国言語の併記**を推奨（IWA-10 / 各国労働安全法規） |
+
+#### 12.7.6 フォントと文字整形
+
+CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと表示が壊れる。
+
+| 文字体系 | フォント | ライセンス |
+|---|---|---|
+| 漢字 / かな / ハングル | **Noto Sans CJK JP / SC / TC / KR** | **SIL OFL 1.1** |
+| ラテン（変音・アクセント・多段） | **Noto Sans**（Latin Extended A/B/Vietnamese 含む） | SIL OFL 1.1 |
+| キリル | Noto Sans | SIL OFL 1.1 |
+| アラビア文字（**連結整形必須**） | **Noto Sans Arabic** | SIL OFL 1.1 |
+| ヘブライ文字 | Noto Sans Hebrew | SIL OFL 1.1 |
+| タイ文字（上下母音・声調） | **Noto Sans Thai** | SIL OFL 1.1 |
+| デーヴァーナーガリー | **Noto Sans Devanagari** | SIL OFL 1.1 |
+
+- **整形エンジン**：Godot は **HarfBuzz** を内蔵（RTL・連結・ligature 対応）。Web はブラウザの
+  `Intl` / CSS `direction`。PDF 生成も HarfBuzz 経由で統一し、**3 経路で表示結果を一致させる**
+- **フォールバック鎖**を `fontconfig` / Godot のフォント設定で定義し、欠字（□）を出さない
+- **行高**：タイ語・ヒンディー語は標準行高で上下が切れる。**行高を文字体系別に設定可能**にする
+- **PDF / CSV 出力**はフォントを埋め込み（設置現場にフォントが無い環境がある）
+- **SIL OFL を §7.0 の許容ライセンスに追加**（アプリへの同梱・再配布は自由。
+  フォント単体の再販売のみ不可。uaether の用途では問題なし）
+
+#### 12.7.7 RTL（右から左）対応
+
+`ar-SA` / `he-IL` / `fa-IR` は**レイアウト反転**が必要で、単なる文字列置換では済まない。
+
+| 項目 | 方針 |
+|---|---|
+| レイアウト | Godot の `Layout Direction = RTL`、Web の `dir="rtl"`。**グリッド・メニュー・ツリーインデントを反転** |
+| 混在テキスト | 数値・英字 ID・URL・アドレスは **LTR のまま埋め込む**（Unicode Bidi Control を使用）。`DB100.DBW4` が反転して表示される事故を防ぐ |
+| アイコン | 矢印・再生・スライダーなど**方向を持つアイコンはミラー**する。ロゴ・警告はミラーしない |
+| スクロール | 水平スクロールの開始位置・方向を RTL で検証 |
+| 入力 | IME 入力（アラビア語キーボード・タイ語・日本語）の動作をテスト項目に含める |
+| 数値 | **アラビア数字（٠١٢）ではなく西洋数字（012）を既定**（産業計測の慣行）。設定で切替可 |
+| カレンダー | **グレゴリオ暦を既定**（Hijri はレポートオプションのみ） |
+
+#### 12.7.8 翻訳ワークフロー
+
+| ステップ | 内容 |
+|---|---|
+| 1. 抽出 | CI でキー一覧を抽出し、`en-US` の変更差分から翻訳対象を自動判定 |
+| 2. プリフィル | 機械翻訳でドラフト生成（**Tier 2 の初期値**） |
+| 3. 人間レビュー | **安全・操作に関する文字列は必ず人間が確認**（「非常停止」の誤訳は事故になる） |
+| 4. 用語集 | `glossary.csv` を管理し、専門用語（非常停止、インターロック、アラーム、ヒステリシス等）の訳を統一 |
+| 5. 統合 | XLIFF → JSON 変換、リソースへコミット |
+| 6. 検証 | 欠落キー・未使用キー・パラメータ不一致（`{deviceId}` が消えた等）を CI で検知 |
+| 7. 現場反馈 | UI 上の文字列を右クリック → 「翻訳を報告」でキーをコピーして報告できる |
+
+#### 12.7.9 テスト
+
+| 種類 | 内容 |
+|---|---|
+| **疑似ローカライズ** | 全キーを「`[!! 日本語原文 !!!]`」風に 30% 長量化して表示し、**文字切れ・レイアウト崩れを早期検出**（CI で自動） |
+| 全言語ビルド | Tier 1 全言語でクライアントをビルドし、リソース欠落を失敗させる |
+| 整形スナップショット | タイ語・アラビア語・ヒンディー語の表示をスナップショット比較 |
+| RTL | `ar-SA` で全画面のレイアウト・入力・スクロールを検証 |
+| フォールバック | 意図的に欠落させたキーがキー文字列として表示されること |
+| 混在 bidi | `DB100.DBW4`、`ns=1;i=1001`、URL が RTL 画面で正しく表示されること |
+| UA | `AcceptLanguageList` に対する `Browse` / `Read` の `LocalizedText` 解決結果を検証 |
+| レポート | 各言語の PDF 生成で欠字がないこと（フォント埋め込み確認） |
+
+#### 12.7.10 ライセンスへの影響
+
+| 追加物 | ライセンス | §7.0 判定 |
+|---|---|---|
+| Noto Fonts（全言語） | **SIL OFL 1.1** | 許容（**§7.0 に追加**。アプリ同梱・再配布自由） |
+| ICU データ | MIT / Unicode License | 許容 |
+| HarfBuzz | MIT / OFL 混在 | 許容 |
+| 翻訳テキスト（自社作成） | Apache 2.0 | 自社 |
+
+> **Linux の ICU 注意**：.NET の `InvariantGlobalization=true` は文化データが無効化されるため、
+> **uaether のビルドでは禁止**（多言語・多通貨が壊れる）。自己包含 publish で ICU を同梱する。
 
 ---
 
@@ -1675,6 +2101,12 @@ SSH のみの環境でも運用可能にする。
 | 規制 | 監査の追記のみ（更新・削除拒否）、4 目原則の同一ユーザー拒否、監査無効化設定の不存在 |
 | HIL | 実 PLC を用いたハードウェア在環テスト（エミュレータで拾えない挙動の確認） |
 | クライアント | Godot の UI 操作テスト（GdUnit4）、Web の E2E（Playwright）は Phase 2 以降 |
+| **Method Call** | 単一 / 複数 Call、引数型解決、`UserExecutable` 権限、同一 Object 排他、タイムアウト、`AuditMethodCallEvent` の入出力記録 |
+| **スクリプト** | `ua.read/write/callDevice/waitFor` の動作、無限ループ遮断（`LimitStatements`）、メモリ上限、タイムアウト、**`AllowClr=false` で .NET 型に到達できないこと**（エスケープテスト）、`ua.write` の RBAC 判定（`Call` 権限のみでは書き込み不可） |
+| **スクリプト配布** | ホットリロード反映、旧バージョンへのロールバック、dry-run 検証、署名なしの本番拒否 |
+| **i18n** | Tier 1 全言語ビルド、疑似ローカライズ（30% 長量化）で文字切れ検出、欠落キーのキー文字列表示、ICU 複数形（1/2/多数）、`AcceptLanguageList` に対する `LocalizedText` 解決 |
+| **RTL** | `ar-SA` でレイアウト反転、`DB100.DBW4` 等の bidi 混在、方向アイコンのミラー、水平スクロール |
+| **文字整形** | タイ語上下母音・声調、アラビア文字連結、デーヴァーナーガリーの表示スナップショット、PDF のフォント埋め込み・欠字なし |
 
 ---
 
@@ -1697,7 +2129,7 @@ SSH のみの環境でも運用可能にする。
 **完了条件:** Modbus TCP 模擬サーバーの値を読み、uaether OPC UA サーバーの
 MonitoredItem を外部クライアントが購読し、値変更を受け取れる。
 
-### Phase 2：クライアント UI（Godot 4 / .NET 8）
+### Phase 2：クライアント UI（Godot 4 / .NET 9）
 
 > **前提**：§5.5.4 の Godot PoC 合格条件を **Phase 2 着手前に満たす**。
 > ライセンス起因のゲートは不要（Godot は MIT）。
@@ -1715,7 +2147,10 @@ MonitoredItem を外部クライアントが購読し、値変更を受け取れ
 - [ ] CSV / Excel タグリストインポート（列マッピング UI）
 - [ ] ライブプレビュー（値・品質・履歴スパークライン）
 - [ ] Undo/Redo
-- [ ] ローカライズ基盤（日 / 英、`LocalizedText` 連動）
+- [ ] **多言語基盤（→ §12.7）**：リソース形式（ICU MessageFormat）、実行時言語切替、
+      論理 ID 非翻訳、フォールバック鎖、Noto フォント同梱、疑似ローカライズ CI
+- [ ] **RTL 対応**（`ar-SA`）：レイアウト反転、bidi 混在テキスト、方向アイコンのミラー
+- [ ] **UA `SupportedLocales` / `AcceptLanguageList`** 対応（外部 UA クライアントの言語要求に応答）
 
 ### Phase 3：プロトコル拡充
 
@@ -1741,15 +2176,27 @@ MonitoredItem を外部クライアントが購読し、値変更を受け取れ
 - [ ] ファイル操作の権限（FileRead / FileWrite）とパスホワイトリスト
 - [ ] クライアント：イベント履歴 / 監査ログ / トレンドビュー / ファイルビュー
 
-### Phase 5：デジタルツイン・操作
+### Phase 5：デジタルツイン・操作（メソッド呼び出し）
 
 - [ ] 3D シーンとノードの連動
 - [ ] 状態マッピングによる色・アニメーション制御
 - [ ] 権限・監査・操作確認
-- [ ] 実設備への書き込み・メソッド呼び出し
+- [ ] **OPC UA `Call` サービス**（単一 / 複数、`Arguments` 宣言、`UserExecutable`）→ §8.4.11
+- [ ] メソッド方式 A（ドライバ直写し・宣言のみ）
+- [ ] メソッド方式 B（組込み `IMethodHandler`）
+- [ ] メソッド同時実行制御（`MethodLock`）、タイムアウト、`AuditMethodCallEvent`
+- [ ] クライアント操作 UI（確認ダイアログ、引数フォーム、実行結果表示）
 
-### Phase 6：拡張
+### Phase 6：拡張（スクリプトによるメソッド内装）
 
+- [ ] **スクリプトエンジン基盤**：Jint（既定）+ Lua オプション、同一 `ua` API（→ §8.4.12）
+- [ ] サンドボックス（`AllowClr=false`、`LimitStatements`、`LimitMemory`、`TimeoutInterval`）とエスケープテスト
+- [ ] `ua` API：`read` / `readAll` / `write` / `readDevice` / `writeDevice` / `callDevice` /
+      `waitFor` / `sleep` / `abort` / `log` / `audit` / `raiseEvent` / `user` / `now` / `config`
+- [ ] スクリプトの保存・履歴・ロールバック、静的解析 + dry-run 検証
+- [ ] `ScriptEdit` 権限（→ §9.2）、スクリプト変更の監査、Ed25519 署名オプション
+- [ ] ホットリロード（サーバー再起動不要）、`uaether-cli script test`（モック `ua` ハーネス）
+- [ ] Tier 2 言語の翻訳統合、XLIFF 2.0 ワークフロー、用語集、翻訳進捗レポート
 - [ ] メーカー独自 XML 変換器（対象メーカー確定後）
 - [ ] 外部プラグイン SDK（`Uaether.Drivers.Plugin.Sdk`）公開 — CC-Link / PROFINET / FOCAS 等は**製品外**で提供
 - [ ] Alarm & Condition（`ExcludedChildren`、シェルフ、シャットダウン）
@@ -1828,6 +2275,10 @@ B1〜B5 に該当する機能をここにまとめる。
 | Linux のサポートディストリビューション範囲 | 工場サーバー採用 OS に応じて確定（既定：Ubuntu 22.04 LTS） | Phase 2 |
 | 配信サーバーの運用主体と SLA | 自社運用か CDN 委託か。社内ミラーの必須性 | Phase 7 着手前 |
 | 更新の自動適用方針 | 工場ライン停止許容時間と保守ウィンドウ | Phase 7 着手前 |
+| Tier 1 言語の最終確定 | 上記 18 言語を市場シェアで増減。翻訳ベンダー契約と単価 | Phase 2 着手前 |
+| 翻訳の品質保証体制 | 安全関連文字列の人間レビューを誰が承認するか（21 CFR Part 11 の software validation に紐づく） | Phase 2 |
+| スクリプトの Lua 併用の優先度 | 既定は Jint（JS）。Lua は需要確認後に実装 | Phase 6 |
+| スクリプトの署名必須化 | 本番で Ed25519 署名を必須にするか、設定オプションにするか | Phase 6 |
 
 ### 追加機能として検討中（未採用）
 
@@ -1855,7 +2306,7 @@ B1〜B5 に該当する機能をここにまとめる。
 - BACsharp（bacnet-stack、MIT）
 - OPC UA Part 4：File Transfer Set（File / FileSystem / FileTransferSet）
 - OPC UA Part 11：Conformance Units（Embedded / Standard Server）
-- Godot Engine 4（MIT、SFC ガバナンス）/ GodotSharp（.NET 8）
+- Godot Engine 4（MIT、SFC ガバナンス）/ GodotSharp（.NET 9）
 - glTF 2.0 Specification（Khronos Group）
 - Babylon.js（Apache 2.0）/ Blazor（Apache 2.0）
 - GdUnit4（Godot 用テストフレームワーク、MIT）
