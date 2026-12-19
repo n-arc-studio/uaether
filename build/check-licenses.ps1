@@ -19,6 +19,7 @@ $Allowed = @(
     "LGPL-2.1", "LGPL-3.0",
     "OFL-1.1", "SIL OFL 1.1",
     "Unicode-DFS", "Unicode",
+    "PostgreSQL",   # BSD 系パーミッシブ（Npgsql 等、→ §8.5.2）
     "CC-BY-4.0",
     "Public Domain", "Unlicense"
 )

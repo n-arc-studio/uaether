@@ -25,6 +25,10 @@ XSD 1.0 の表現力の限界のため、以下は `Uaether.AddressSpace` のセ
 | `BrowsePath` の重複 | `DUPLICATE_BROWSE_PATH` | §4.1.1 |
 | ユーザーが予約 NodeId 範囲（ns=1;i=1..4999）を使用 | `RESERVED_NODE_ID` | §4.1.1 |
 | `Map.To` に翻訳文字列（非 ASCII の表示語彙） | `TRANSLATION_IN_TRANSFORM`（警告） | §4.6.9 |
+| `Publish` は `NodeClass="Variable"` のみ | `PUBLISH_ON_NON_VARIABLE` | §8.5.4 |
+| `Publish/@Connector` が未定義のコネクタ ID | `CONNECTOR_NOT_FOUND` | §8.5.4 |
+| `Trigger="Periodic"` に `IntervalMs` 未指定 | `PUBLISH_INTERVAL_MISSING` | §8.5.4 |
+| `Publish` の `BatchMaxMs` が `IntervalMs` より大きい | `PUBLISH_BATCH_EXCEEDS_INTERVAL`（警告） | §8.5.4 |
 
 ## 記述規則の要点
 

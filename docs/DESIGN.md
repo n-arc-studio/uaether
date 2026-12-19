@@ -88,12 +88,18 @@
 │  │  Diagnostics（/healthz /metrics）/ Backup / Web UI   │    │
 │  │  UpdateAgent（別プロセス）/ CLI                      │    │
 │  └──────────────────────────────────────────────────────┘    │
+│  ┌──────────────────────────────────────────────────────┐    │
+│  │  Northbound（外部連携：MQTT/Kafka/HTTP/SQL/…、→ §8.5）│    │
+│  │  WAL  buffered・再送・at-least-once                   │    │
+│  └──────────────────────────────────────────────────────┘    │
 └─────────────────────────────────────────────────────────────┘
-     │              │                    │              │
-     ▼              ▼                    ▼              ▼
- 実設備（PLC/   仮想設備          外部 OPC UA      Prometheus /
- CNC/計測器）   （シミュレータ）  クライアント      Zabbix / Web 管理
-                                 （SCADA/MES）     Ansible / CLI
+     │              │                    │              │        │
+     ▼              ▼                    ▼              ▼        ▼
+ 実設備（PLC/   仮想設備          外部 OPC UA      Prometheus /  MQTT / Kafka /
+ CNC/計測器）   （シミュレータ）  クライアント      Zabbix /      HTTP / SQL /
+                                 （SCADA/MES）     Web 管理      OpenTelemetry
+                                 ↑ Reverse Connect で
+                                   サーバー側から接続（→ §8.4.13）
 ```
 
 ### 2.1 設計原則
@@ -103,7 +109,9 @@
 3. **設定の正本はバックエンド**。クライアントは API 経由で読み書きし、クライアントを閉じても設定・接続は継続する。
 4. **書き込みは初期状態で無効**。権限・監査・確認を必須とする。
 5. **ドライバはプラグイン可能**。メーカー独自プロトコルを後付けできる。
-6. **フリーに配布できないものは製品に入れない**。有償 SDK・GPL 系・仕様非公開プロトコルは
+6. **接続は「守る側が要求を出す方向」に張る**。工場 LAN の境界でインバウンドを増やす選択肢は常に最後にする。外部 OPC UA クライアントへは OPC UA 標準の **Reverse Connect**、Fleet 経路は **Pull** で対応する（→ §8.4.13 / §5.6.6）。
+7. **収集した値は外部へ出せる**。UA を残したまま、MQTT / Kafka / HTTP / SQL などへ宣言的に配信する（→ §8.5）。
+8. **フリーに配布できないものは製品に入れない**。有償 SDK・GPL 系・仕様非公開プロトコルは
    製品外（外部プラグイン）とし、代替経路（OPC UA 集約）を優先する（→ §7.0）。
 
 ---
@@ -135,6 +143,7 @@ uaether/
 │   ├── Uaether.Scripting/             # Jint/Lua エンジン + ua.* API + サンドボックス（→ §8.4.12）
 │   ├── Uaether.L10n/                  # リソース読込、ICU、フォールバック鎖、LocalizedText 解決（→ §12.7）
 │   ├── Uaether.Transforms/            # データ変換パイプライン（→ §4.6）
+│   ├── Uaether.Northbound/            # 外部システム連携（MQTT/Kafka/HTTP/…、→ §8.5）
 │   ├── Uaether.Fleet/                 # 統合管理：台帳・死活・ロールアウト（→ §5.6）
 │   ├── Uaether.Fleet.Relay/           # ゲートウェイ集約・中継（大規模用）
 │   ├── Uaether.Backup/                # IBackupService（整合スナップショット・DR）
@@ -337,6 +346,27 @@ NodeId をキーにしているため、再インポートや並び替えで再�
   </uaether:Types>
 </uaether:AddressSpace>
 ```
+
+#### 4.2.1 ノード単位の配信宣言（`uaether:Publish`）
+
+Variable に `<uaether:Publish>` をぶら下げることで、そのノードの値を
+**外部システムへ配信する**設定をアドレス空間内に宣言する。
+
+```xml
+<uaether:Publish Connector="mqtt-plant" Topic="plant1/line01/temp"
+                 Format="Json" Content="Full" Trigger="OnChange"
+                 Batch="true" BatchMaxMs="500">
+  <Field Source="BrowseName" Name="tag" />
+  <Field Source="Value"      Name="value" Format="F1" />
+  <Field Source="Quality"    Name="quality" />
+</uaether:Publish>
+```
+
+- **`Variable` のみ有効**（`PUBLISH_ON_NON_VARIABLE`）
+- `<Field>` は変換ステージと同じく **prefix なし**（unqualified）で書く（→ §4.6.2 の記述規則）
+- 配信する**値は変換後の値**（→ §4.6）。生値が必要なら `<Field Source="Raw">` を入れる
+- コネクタの定義（接続先・認証・再送方針）はノードではなく**サーバー設定**に置く
+- 詳細・属性一覧・コネクタ種別は → **§8.5**
 
 ### 4.3 C# モデル（抜粋）
 
@@ -1392,6 +1422,9 @@ Unknown ──→ Online ──→ Degraded ──→ Offline
   クライアントへ提示（スケールアウト可能）
 - **オフライン耐性**：FleetManager と切断されたゲートウェイは**ローカルで自律運用**
   （設定・収集・監査を継続）。再接続時に**差分をまとめて報告**（報告の順序と重複排除）
+- **UA クライアント向けの同等機構**：外部 MES / SCADA を接続する場合は
+  OPC UA 標準の **Reverse Connect** を使う（→ §8.4.13）。
+  Fleet 経路と異なり、対向側が Listen Endpoint を登録する形になる
 
 #### 5.6.7 更新配信のオーケストレーション
 
@@ -2671,6 +2704,220 @@ return [true, `Recipe ${recipeId} 適用完了`];
 
 ---
 
+#### 8.4.13 リバース接続（Reverse Connect）
+
+**前提となる実務制約**：uaether サーバーは工場 LAN のファイアウォール内・NAT 後に置かれる。
+外部の OPC UA クライアント（MES / SCADA / FleetManager / 遠隔サポート）が
+**サーバーへ能動接続できない**のが普通である。このとき接続方向を反転させ、
+**サーバー側からクライアントへつなぎに行く**。
+
+OPC UA は仕様として **Reverse Connect**（UA Part 6 / Part 12）を定義している。
+これを**外部 UA クライアント向けの正解**とする。gRPC / Fleet 経路は
+双方向ストリームによる自発接続で同等を実現する（→ §5.6.6）。
+
+##### 8.4.13.1 UA Reverse Connect の仕組み
+
+```
+ 通常（フォワード）        Reverse Connect
+ ────────────────          ─────────────────────
+ Client ──connect──▶ Srv    Srv ──connect──▶ Client の ListenEndpoint
+   Session / Publish 同一方向            以降の Session / Publish は
+                                        **折り返したソケット上**でやり取り
+```
+
+| 項目 | 方針 |
+|---|---|
+| `ReverseConnectServer` | uaether 側は **`ReverseConnectServer`（UA 標準ノード）** をアドレス空間に公開。クライアントはここに Listen Endpoint を登録する |
+| `ServerReverseConnectEndpoint` | クライアントが登録する `Uri`（`opc.tcp://client-host:4843`）。**複数登録可**（MES と FleetManager を同時に） |
+| 接続確立 | サーバーが `ReverseConnect` サービスでクライアントへ TCP を張る。以降の SecureChannel / Session は**折り返しソケット**上で通常どおり |
+| セキュリティ | **Reverse でもセキュリティポリシーは同一**（Basic256Sha256 以上を推奨）。サーバーがクライアントの証明書を検証し、`TrustList` 承認を要求する（→ §9.5）。`None` は Reverse では**禁止** |
+| 認証 | クライアント側ユーザーの証明書 / ユーザー名認証を通常どおり適用。**「つなぎに行っている」ことを権限の根拠にしない** |
+| 再接続 | エンドポイントごとに指数バックオフ（既定 1s → 2s → 4s … 上限 60s、ジッター付き）。永続障害は `uaether_reverse_connect_retries_total` で監視 |
+| 多重接続 | 1 つの Listen Endpoint に複数セッションを載せてよい。クライアント側が 1 本しか張らない場合はサーバーが 1 本に絞る |
+| 追加インバウンドポート | サーバー側 **0**。クライアント側が 1 本開ける（開ける側は接続要求元を限定できる） |
+
+##### 8.4.13.2 uaether 独自拡張（仕様が踏み込んでいない部分）
+
+| 論点 | 決定 |
+|---|---|
+| **エンドポイント台帳** | Listen Endpoint の登録・有効/無効・期限を ConfigStore で管理。`uaether-cli reverse add/remove/list`。監査対象 |
+| **二重認証** | ① 接続元ホストの許可リスト（`allowedHosts`）② クライアント証明書。**両方必要**。片方だけでは登録しない |
+| **read-only 強制** | Listen Endpoint 単位で `readOnly="true"` を設定できる（遠隔サポート用）。この経路からの `Write` / `Call` は `BadUserAccessDenied` |
+| **レート制限** | Endpoint 単位の Publish 頻度・MonitoredItem 数上限。外部システムが暴れても工場 LAN を守る |
+| **可視性** | Web UI / `/metrics` に「確立中の Reverse セッション一覧（対向ホスト・確立時刻・状態）」を表示。**見えない inbound なし** |
+| **監査** | `AuditOpenSecureChannelEvent` に `connectionDirection=Reverse` を付与（→ §8.4.7）。フォワードと区別できる |
+| **タイムアウト** | 折り返し後の Ping / KeepAlive は通常と同じ。クライアント応答なしで SecureChannel を閉じ、再接続待ち |
+
+##### 8.4.13.3 使い分けマトリクス
+
+| 相手 | 接続方式 | 根拠 |
+|---|---|---|
+| 同一 LAN の SCADA / HMI | **フォワード**（通常接続） | 開通している。単純な方が障害点が減る |
+| 別セグメントの MES / 工場情報系 | **Reverse Connect** | サーバー側は穴を開けない |
+| FleetManager ↔ ゲートウェイ | **Pull / gRPC 双方向ストリーム**（→ §5.6.6）。UA Reverse は使わない | UpdateAgent の既存アウトバウンド経路を再利用でき、追加の穴が 0 |
+| 遠隔サポート（ベンダー） | **Reverse Connect + `readOnly` + 期限付き** | 穴を開けず、書込みもさせず、期限で自動失効 |
+| インターネット越しの外部 UA クライアント | **Reverse Connect**（ゲートウェイが外向き 443 を使う） | 上記と同趣旨 |
+
+> **原則：接続は「守る側が要求を出す方向」に張る。**
+> 工場 LAN の境界でインバウンドを増やす選択肢は、設計上常に最後にする。
+
+---
+
+### 8.5 外部システム連携（ノースバウンド）
+
+§7 のドライバ層は設備から値を上げる**サウスバウンド**。本章は逆に、
+uaether が収集した値を**外部システムへ下げる**経路を定義する。
+
+#### 8.5.1 設計原則
+
+1. **UA を常に残す**。ノースバウンドは UA の**補完**であり代替ではない。
+   どのコネクタを切っても OPC UA クライアントは同等の値に到達できる
+2. **宣言的設定**。ノード単位で「どこへ・どの形式で・いつ」を送るかを XML / UI で決める
+   （→ §4.2.6）。コードを書かない
+3. **at-least-once を既定**。工場データは「落とさない」ことを「重複しない」より優先する。
+   受信側で冪等に扱えるよう `messageId` を必ず付ける
+4. **バッファ優先**。外部システム停止時もローカル WAL に溜め、復旧後に流す。
+   **溜めきれないときは新値優先で古い順に捨てる**（破棄件数を必ずメトリクス化）
+5. **品質とタイムスタンプを失わない**。`Bad` 品質の値もそのまま送る
+   （「読めなかった」こと自体が情報）。タイムスタンプは `SourceTimestamp` を保持
+6. **秘密情報は設定ファイルに平文で置かない**（→ §9.4 の `SecretRef`）
+7. **ライセンス制約を守る**（→ §7.0）。クライアントライブラリは MIT / Apache 2.0 / MPL 2.0 のみ
+
+#### 8.5.2 コネクタ一覧
+
+| コネクタ | 用途 | クライアントライブラリ | ライセンス | 優先度 |
+|---|---|---|---|---|
+| **OPC UA Client** | 上位 MES / SCADA への UA クライアント（二重公開） | OPCFoundation.NetStandard | MIT | **P1** |
+| **MQTT** | IoT プラットフォーム、Edge → Cloud | MQTTnet | Apache 2.0 | **P1** |
+| **HTTP / Webhook** | 汎用 REST、既存ワークフロー | `HttpClient`（標準） | 標準 | **P1** |
+| **Kafka** | 大量ストリーム、データレイク | Confluent.Kafka | Apache 2.0 | **P2** |
+| **AMQP / RabbitMQ** | 企業内 ESB | AMQPNetLite | MIT | **P2** |
+| **NATS** | ライトウェイトなメッセージ基盤 | NATS.Net | Apache 2.0 | **P3** |
+| **SignalR** | ブラウザ・Web ダッシュボードへの push | ASP.NET Core（標準） | MIT | **P1** |
+| **InfluxDB Line Protocol** | 時系列 DB 直接書き込み | HTTP（標準） | — | **P2** |
+| **PostgreSQL / TimescaleDB** | SQL・Timescale hypertable | Npgsql | PostgreSQL License（BSD 系） | **P2** |
+| **OpenTelemetry** | トレーシング・メトリクスの外部収集 | OpenTelemetry .NET | Apache 2.0 | **P2** |
+| **Syslog / LEEF** | SIEM・ログ集約 | 自社実装（RFC 5424） | 自社 | **P2** |
+| **CSV / JSON ファイル出力** | USB メディア・共有フォルダ・バッチ | 自社実装 | 自社 | **P1** |
+| **スクリプト** | 独自プロトコル・レガシー連携 | `Uaether.Scripting`（→ §8.4.12） | 自社 | **P2** |
+
+> **PostgreSQL License** は BSD 系パーミッシブ。§7.0 の許容ライセンスに追加する
+> （→ `LICENSE_POLICY.md` / `build/check-licenses.ps1` の `$Allowed`）。
+
+#### 8.5.3 共通契約（`INorthboundConnector`）
+
+```csharp
+public interface INorthboundConnector
+{
+    string Id { get; }                                  // "mqtt-plant"
+    Task ConnectAsync(CancellationToken ct);
+    Task<PublishResult> PublishAsync(NorthboundMessage message, CancellationToken ct);
+    Task FlushAsync(CancellationToken ct);              // WAL のフラッシュ
+    ConnectorState State { get; }                       // Disconnected / Connecting / Ready / Degraded
+    event Action<ConnectorState> StateChanged;
+}
+
+public sealed record NorthboundMessage
+{
+    public required string MessageId { get; init; }     // ULID。受信側の冪等処理に使う
+    public required string ConnectorId { get; init; }
+    public required string Topic { get; init; }
+    public required NodeId NodeId { get; init; }
+    public required object? Value { get; init; }
+    public required StatusCode StatusCode { get; init; }
+    public required DateTimeOffset SourceTimestamp { get; init; }
+    public DateTimeOffset ServerTimestamp { get; init; }
+    public string? RawValue { get; init; }              // KeepRaw="true" のとき生値
+    public string? Unit { get; init; }
+    public string? DeviceId { get; init; }
+    public string? GatewayId { get; init; }
+    public string? TransformVersion { get; init; }      // §4.6.7。遡って同一表示を再現可能に
+}
+```
+
+**全コネクタ共通の挙動**
+
+| 項目 | 内容 |
+|---|---|
+| **WAL** | 送信前にローカル SQLite WAL へ書き込む。プロセスクラッシュ後も未送信を復元 |
+| **再送** | 指数バックオフ。上限回数は設定。超過分は**破棄**し `northbound_dropped_total` に計上 |
+| **順序** | 同一 NodeId は順序保証。ノード間は保証しない（Kafka はキー = NodeId でパーティション固定） |
+| **圧縮** | gzip を設定で有効化（HTTP / Kafka） |
+| **バックプレッシャ** | 外部応答が遅い場合、送信キューが上限に達したら**収集は止めず**配信のみ捨てる |
+| **可視性** | Web UI に「コネクタ状態・送信件数・滞留件数・破棄件数・最後の成功時刻」 |
+| **テスト** | `uaether-cli northbound test <id> --node <id>` で 1 件送って応答を確認 |
+
+#### 8.5.4 ノード単位の配信宣言
+
+Variable に `<uaether:Publish>` を宣言する（→ §4.2.1）。
+**Variable のみ有効**（`PUBLISH_ON_NON_VARIABLE`）。
+
+```xml
+<uaether:Node NodeId="ns=1;i=1002" BrowseName="1:Temp" NodeClass="Variable" ...>
+  <uaether:Transform Direction="Inbound"> ... </uaether:Transform>
+
+  <!-- 変換後の「意味の通る値」を送る。生値を送りたい場合は Raw を Field に入れる -->
+  <uaether:Publish Connector="mqtt-plant" Topic="plant1/line01/temp"
+                   Format="Json" Content="Full" Trigger="OnChange"
+                   Batch="true" BatchMaxMs="500">
+    <Field Source="BrowseName"      Name="tag" />
+    <Field Source="Value"           Name="value" Format="F1" />
+    <Field Source="Quality"         Name="quality" />
+    <Field Source="SourceTimestamp" Name="ts" Format="yyyy-MM-ddTHH:mm:ss.fffZ" />
+    <Field Source="Constant"        Name="unit" Value="°C" />
+  </uaether:Publish>
+
+  <!-- InfluxDB へは Line Protocol でそのまま -->
+  <uaether:Publish Connector="influx-main" Format="LineProtocol" Trigger="OnChange" />
+</uaether:Node>
+```
+
+| 属性 | 既定 | 意味 |
+|---|---|---|
+| `Connector` | （必須） | 配信先コネクタ ID。未定義 ID は検証エラー `CONNECTOR_NOT_FOUND` |
+| `Topic` | ノードパス | MQTT topic / Kafka key / HTTP path。`{gateway}` `{line}` プレースホルダ可 |
+| `Format` | `Json` | `Json` / `LineProtocol` / `Csv` / `Avro` / `Protobuf` / `Raw` |
+| `Content` | `ValueQuality` | `Value` のみ / 品質込み / NodeId・単位込み |
+| `Trigger` | `OnChange` | `OnChange`（Deadband 適用後）/ `Periodic` / `OnEvent` |
+| `IntervalMs` | — | `Periodic` の周期 |
+| `Batch` | `false` | 複数ノードを 1 メッセージにまとめる |
+| `BatchMaxCount` / `BatchMaxMs` | 100 / 1000 | バッチの上限 |
+| `Enabled` | `true` | 無効化しても宣言は残す（設定比較で差分が見える） |
+
+**`<Field>` によるペイロード組み立て**：未宣言時は `Content` の既定形。
+宣言すると**宣言順・宣言名のみ**で出力する。外部スキーマが厳しい相手にも合わせられる。
+`Source` は `Value` / `Quality` / `SourceTimestamp` / `ServerTimestamp` / `NodeId` /
+`BrowseName` / `DisplayName` / `DataType` / `Unit` / `DeviceId` / `GatewayId` / `Raw` / `Constant`。
+
+#### 8.5.5 クライアント側が収集したデータの連携
+
+Godot / Web クライアントが**ローカルで収集・加工したデータ**（手入力、検査結果、
+カメラ撮影、携帯端末からの入力）も外部へ出せる。
+
+| 経路 | 内容 |
+|---|---|
+| **サーバー経由（推奨）** | クライアントは gRPC で uaether に書き込み、**配信はサーバーが担う**。WAL・再送・監査が自動的に効く |
+| **クライアント直配信** | オフライン作業（点検アプリ）用に、クライアント自身が `INorthboundConnector` を持てる。復旧後に**サーバーへ突き上げ**、重複は `MessageId` で吸収 |
+| **エクスポート** | CSV / JSON / Excel のダウンロード。選択範囲・期間・言語（→ §12.7）を指定 |
+| **印刷 / PDF** | 検査報告書を PDF で出力（フォント埋め込み、→ §12.7.6） |
+
+> **原則：制御に関わる値は必ずサーバー経由。** クライアント直配信は
+> 「記録の追加」に限定し、設備への書き込み経路にはしない。
+
+#### 8.5.6 セキュリティと監査
+
+| 項目 | 方針 |
+|---|---|
+| **権限** | 配信設定の変更は `NorthboundEdit` 権限（→ §9.2）。配信自体は設定済みで自動実行 |
+| **TLS** | 全コネクタ TLS 必須（`mqtt://` `http://` は開発環境のみ、起動時警告） |
+| **認証** | トークン・ユーザー名は `SecretRef`（→ §9.4）。設定エクスポートからは除外 |
+| **マスキング** | ノード単位で `sensitive="true"` を設定すると配信ペイロードをマスク（個人情報・製品処方の扱い） |
+| **監査** | 配信設定変更、コネクタの有効/無効、手動再送を監査ログへ（→ §9.3） |
+| **ネットワーク** | 配信先は**アウトバウンドホワイトリスト**。未登録ホストへの接続を起動時設定で拒否 |
+| **データ最小化** | 宣言されていないノードは配信しない。**既定で閉じる** |
+
+---
+
 ## 9. セキュリティ・権限・監査
 
 ### 9.1 原則
@@ -2688,8 +2935,8 @@ public sealed class Permission
     public string Id { get; init; }              // "operator.line01.start"
     public string DisplayName { get; init; }
     public PermissionType Type { get; init; }    // Read / Write / Call / ScriptEdit / DriverEdit /
-                                                 // AddressSpaceEdit / FileRead / FileWrite /
-                                                 // Update / FleetAdmin / Admin
+                                                 // AddressSpaceEdit / NorthboundEdit /
+                                                 // FileRead / FileWrite / Update / FleetAdmin / Admin
 }
 ```
 
@@ -2702,6 +2949,7 @@ public sealed class Permission
 | `Call` | メソッド呼び出し（`Executable` / `UserExecutable` に反映） |
 | `ScriptEdit` | **スクリプトの新規作成・変更・削除・適用**（→ §8.4.12）。`Call` とは別。現場の業務ロジック変更は実質的なプログラム変更であり、操作権限より厳格に管理する |
 | `DriverEdit` | **スクリプトドライバの登録・更新・削除・設定変更**（→ §6.6）。`ScriptEdit` より高権限。任意のソケット通信を伴うため、設備ネットワークへの到達権を実質的に与える |
+| `NorthboundEdit` | **外部システム連携設定（コネクタ・配信宣言）の作成・変更・削除**（→ §8.5）。配信自体は設定済みで自動実行されるため、`Write` とは別。外部へデータを出す経路を開く行為なので `Admin` に準ずる扱い |
 | `AddressSpaceEdit` | **そのゲートウェイのアドレス空間編集**（→ §5.6.3）。`Admin` とは別で、現場技術者に付与できる。Fleet Manager 経由でも直接でも同じ権限で判定し、**ゲートウェイ側で再検証**する（Fleet Manager 側の RBAC だけ当てにしない） |
 | `FleetAdmin` | **複数ゲートウェイの登録・更新指示・一括設定配布・死活抑制**（→ §5.6.9）。単台の `Admin` より高権限（全工場への到達権）。**グループ単位の委譲**を表現できる |
 | `FileRead` / `FileWrite` | FileNode 転送（→ §8.4.8） |
@@ -2978,6 +3226,12 @@ Linux サーバー単体で起動・障害対応できるようにする。
 | `space edit --gateway <gw> -f <xml>` | アドレス空間のドラフト作成 → 検証 → 適用（→ §5.6.3）。`--draft-only` で適用しない |
 | `space conflicts` | 未解決の編集競合一覧 |
 | `space merge --base --ours --theirs` | 3 カラムマージの非対話実行（CI・スクリプト用） |
+| `northbound list` / `status` | コネクタ一覧と状態（送信件数・滞留・破棄・最後の成功時刻） |
+| `northbound test <id> --node <id>` | 1 件実際に送って応答を確認（本番配信経路の疎通確認） |
+| `northbound replay --since <t> [--node <id>]` | WAL から未送信／期間指定データを再送 |
+| `northbound drop <id>` | 滞留メッセージの破棄（破棄件数を監査） |
+| `reverse add / remove / list` | Reverse Connect の Listen Endpoint 台帳管理（→ §8.4.13）。`--read-only`、`--expires` 対応 |
+| `reverse sessions` | 確立中の Reverse セッション一覧（対向ホスト・確立時刻） |
 
 SSH のみの環境でも運用可能にする。
 
@@ -3206,6 +3460,8 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 | 設備台帳 | 10 万設備の横断検索 ≤ 200 ms（ノード索引は SQLite FTS5 キャッシュ。値は索引しない） |
 | ノード索引 | ノード 1000 万件で検索 ≤ 100 ms。インデックスは再構築可能（欠損時 `WatchChanges` から復元、→ §5.6.4） |
 | 編集セッション | 同一ゲートウェイで同時編集セッション 50、競合検出は楽観ロック（`revision`）。ドラフト編集はゲートウェイオフラインでも成立（→ §5.6.3） |
+| ノースバウンド | 10 万点/秒の配信を 4 コアで処理。外部システム停止時に **100 万件を WAL に滞留**可能。復旧後の再送は 5 分以内に追いつく。破棄時は必ずメトリクス化（→ §8.5） |
+| リバース接続 | Listen Endpoint 100 件、確立セッション 500 件。切断からの再接続 60 秒以内（指数バックオフ）。サーバー側インバウンドポート **0**（→ §8.4.13） |
 
 ---
 
@@ -3248,6 +3504,8 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 | **Fleet（設定）** | 設定ドリフト検出（ゲートウェイ側の手動変更）、上書き / 無視 / 承認 の各方針、競合時のマージ結果、設定適用失敗時の旧設定復帰 |
 | **Fleet（セキュリティ）** | 相互証明書ピンニング失敗時の接続拒否、`FleetAdmin` 権限なしの操作拒否、read-only モードでの全書込み系拒否、署名なしマニフェスト拒否、Relay 経由でもゲートウェイの監査が保持されること |
 | **アドレス空間編集** | 楽観ロックの競合検出（同一 `revision` の二重適用拒否）、3 カラムマージの結果、ドラフトのゲートウェイ側再検証（Fleet 側を通過してもゲートウェイで拒否される）、`AddressSpaceEdit` なしでの全書込み系拒否、オフライン中のドラフト編集と再接続後の適用、テンプレート適用の部分失敗時のロールバック、NodeId の再採番が起きないこと |
+| **リバース接続** | サーバー側がクライアントの Listen Endpoint へ接続を張ること、折り返しソケット上で Session / Publish / Subscription が成立すること、`None` ポリシーの拒否、未承認証明書の拒否、`allowedHosts` 外ホストの拒否、`readOnly` エンドポイントからの `Write` / `Call` 拒否、Endpoint 消失時の再接続（指数バックオフ）、`AuditOpenSecureChannelEvent` の `connectionDirection=Reverse` |
+| **ノースバウンド** | 変換後の値が配信されること（生値ではない）、`Bad` 品質の値がそのまま配信されること、外部システム停止時の WAL 滞留と復旧後の再送順序、滞留上限超過時の**古い順の破棄とメトリクス計上**、`MessageId` の一意性（受信側の冪等）、`<Field>` によるペイロード組み立て（宣言順・宣言名のみ）、`CONNECTOR_NOT_FOUND` / `PUBLISH_ON_NON_VARIABLE`、TLS 未設定の本番拒否、`sensitive="true"` のマスキング、未登録ホストへの接続拒否 |
 | **設備台帳** | 自動収集属性と手動属性の衝突解決（自動優先、`manualOverride` のみ手動維持）、`gatewayId` 変更が移管履歴として記録されること、重複シリアル検出、未紐づけ設備の検出、`assetTag` による 3D シーン相関、ノード索引の破損時再構築（値が失われないこと） |
 
 ---
@@ -3489,6 +3747,53 @@ Phase 7 の配信基盤と Phase 8 の診断基盤の上に成り立つため**�
 - [ ] 編集競合・マージ・オフラインドラフトの統合テスト
 - [ ] 設備台帳の自動/手動属性衝突・重複シリアル・移管履歴のテスト
 
+### Phase 10：外部システム連携（ノースバウンド）＋ リバース接続
+
+uaether が集めた値を**外へ出す**層（→ §8.5）と、**外から守る側が接続を張る**
+リバース接続（→ §8.4.13）。Phase 4 の履歴・監査の上に載せる。
+
+**ノースバウンド基盤（→ §8.5.3）**
+- [ ] `Uaether.Northbound`：`INorthboundConnector`、`NorthboundMessage`、コネクタレジストリ
+- [ ] **ローカル WAL**（SQLite）：送信前書き込み、クラッシュ復元、滞留上限と古い順の破棄
+- [ ] 再送（指数バックオフ）、同一 NodeId の順序保証、`MessageId`（ULID）の一意性
+- [ ] バッチ（`BatchMaxCount` / `BatchMaxMs`）、gzip、バックプレッシャ（収集は止めない）
+- [ ] `<uaether:Publish>` のパース・検証（`PUBLISH_ON_NON_VARIABLE` / `CONNECTOR_NOT_FOUND`）
+- [ ] `<Field>` によるペイロード組み立て（宣言順・宣言名のみ、`Format` 適用）
+- [ ] 変換後の値を配信し、`Raw` を任意で載せる（→ §4.6 との接続）
+- [ ] `Bad` 品質の値をそのまま配信、`TransformVersion` を付与（→ §4.6.7）
+- [ ] `NorthboundEdit` 権限、配信設定変更の監査、`sensitive="true"` マスキング
+- [ ] アウトバウンドホワイトリスト、TLS 必須（平文は開発環境のみ + 起動時警告）
+- [ ] Web UI：コネクタ状態・送信件数・滞留・破棄・最後の成功時刻
+
+**コネクタ実装**
+- [ ] **P1**：MQTT（MQTTnet）、HTTP / Webhook、SignalR、OPC UA Client、CSV / JSON ファイル出力
+- [ ] **P2**：Kafka（Confluent.Kafka）、AMQP / RabbitMQ（AMQPNetLite）、
+      InfluxDB Line Protocol、PostgreSQL / TimescaleDB（Npgsql）
+- [ ] **P2**：OpenTelemetry、Syslog（RFC 5424）、スクリプトコネクタ（→ §8.4.12）
+- [ ] **P3**：NATS
+- [ ] `uaether-cli northbound list / status / test / replay / drop`
+
+**クライアント側収集データの連携（→ §8.5.5）**
+- [ ] クライアント入力のサーバー経由配信（既定）
+- [ ] オフライン時のクライアント直配信と復旧後の突き上げ（`MessageId` で重複吸収）
+- [ ] CSV / JSON / Excel / PDF エクスポート（言語・期間・選択範囲指定）
+
+**リバース接続（→ §8.4.13）**
+- [ ] `ReverseConnectServer` ノードと `ServerReverseConnectEndpoint` の公開
+- [ ] サーバー側からの接続確立、折り返しソケット上での SecureChannel / Session / Publish
+- [ ] Listen Endpoint 台帳（ConfigStore）＋ `allowedHosts` と証明書の**二重認証**
+- [ ] Endpoint 単位の `readOnly`、レート制限、有効期限
+- [ ] 再接続（指数バックオフ + ジッター）、`uaether_reverse_connect_retries_total`
+- [ ] `AuditOpenSecureChannelEvent` への `connectionDirection=Reverse` 付与
+- [ ] Web UI / `/metrics` の確立中セッション一覧
+- [ ] `uaether-cli reverse add / remove / list / sessions`
+
+**検証**
+- [ ] 外部システム停止 → WAL 滞留 → 復旧後再送の統合テスト（順序と重複）
+- [ ] 10 万点/秒の配信負荷テスト、滞留上限超過時の破棄メトリクス
+- [ ] Reverse Connect の E2E（サーバーがモッククライアントの Listen Endpoint へ接続）
+- [ ] `readOnly` / `allowedHosts` / 未承認証明書の拒否テスト
+
 ---
 
 ## 16. 未決事項
@@ -3525,6 +3830,10 @@ Phase 7 の配信基盤と Phase 8 の診断基盤の上に成り立つため**�
 | ノード索引の**再構築閾値** | 何万件以上で差分更新、全体再構築どちらに切り替えるか。索引の保持期間 | Phase 9 |
 | 設備台帳の**所有権** | 設備属性をメーカー提供ファイルから取り込むか、運用側で手入力するか。自動収集と手動入力の境界 | Phase 9 |
 | 設備の**シリアル重複**方針 | 検出後に登録拒否か、警告のみで併存許容か（同一機種を区別しない運用がある） | Phase 9 |
+| ノースバウンドの**配信順序** | ノード間順序をどこまで担保するか（Kafka パーティション設計）。全順序はコストが高い | Phase 10 着手前 |
+| WAL の**保持上限** | 滞留上限（既定 100 万件）と超過時の破棄方針。ディスク容量との权衡 | Phase 10 |
+| Reverse Connect の**運用主体** | Listen Endpoint をクライアント側で開ける相手がいるか。無ければフォワード＋社内ミラーにフォールバック | Phase 10 着手前 |
+| Avro / Protobuf の**スキーマレジストリ** | Confluent Schema Registry を必須にするか、スキーマをローカル管理にするか | Phase 10 |
 
 ### 追加機能として検討中（未採用）
 

@@ -76,6 +76,16 @@
       <uaether:InstrumentRange Low="-5" High="120" />
       <uaether:ValuePrecision>0.1</uaether:ValuePrecision>
       <uaether:AlarmLimits Low="0" High="80" CriticalLow="-10" CriticalHigh="100" />
+      <!-- ノースバウンド配信（→ §8.5.4）。Connector は未定義 ID を許容し、
+           セマンティック検証で CONNECTOR_NOT_FOUND を出す -->
+      <uaether:Publish Connector="mqtt-plant" Topic="plant1/line01/temp" Format="Json"
+                       Content="Full" Trigger="OnChange" Batch="true" BatchMaxMs="500">
+        <Field Source="BrowseName" Name="tag" />
+        <Field Source="Value" Name="value" Format="F1" />
+        <Field Source="Quality" Name="quality" />
+        <Field Source="SourceTimestamp" Name="ts" Format="yyyy-MM-ddTHH:mm:ss.fffZ" />
+        <Field Source="Constant" Name="unit" Value="°C" />
+      </uaether:Publish>
     </uaether:Node>
 
     <uaether:Node NodeId="ns=1;i=1020" BrowseName="1:RunStateText" NodeClass="Variable"

@@ -33,6 +33,7 @@
 
   <xs:simpleType name="ValueRankInt">
     <xs:restriction base="xs:int">
+    
       <xs:minInclusive value="-2"/>
       <xs:maxInclusive value="8"/>
     </xs:restriction>
@@ -216,6 +217,7 @@
       <xs:element name="SceneObject" type="uaether:SceneObjectType" minOccurs="0"/>
       <xs:element name="StateMapping" type="uaether:StateMappingType" minOccurs="0"/>
       <xs:element name="Operation" type="uaether:OperationType" minOccurs="0"/>
+      <xs:element name="Publish" type="uaether:PublishType" minOccurs="0" maxOccurs="unbounded"/>
       <xs:any namespace="##other" processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
     </xs:sequence>
     <xs:attribute name="NodeId" type="uaether:NodeIdString" use="required"/>
@@ -625,6 +627,97 @@
     <xs:attribute name="RequiresConfirmation" type="xs:boolean" default="false"/>
     <xs:attribute name="Permission" type="xs:string"/>
     <xs:attribute name="RequiresSecondApproval" type="xs:boolean" default="false"/>
+  </xs:complexType>
+
+  <!-- ============ ノースバウンド配信（→ §8.5.4） ============ -->
+
+  <xs:simpleType name="PublishFormat">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Json"/>
+      <xs:enumeration value="LineProtocol"/>
+      <xs:enumeration value="Csv"/>
+      <xs:enumeration value="Avro"/>
+      <xs:enumeration value="Protobuf"/>
+      <xs:enumeration value="Raw"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="PublishTrigger">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="OnChange"/>
+      <xs:enumeration value="Periodic"/>
+      <xs:enumeration value="OnEvent"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="PublishContent">
+    <xs:annotation>
+      <xs:documentation>
+        Value のみ / 品質・タイムスタンプ込み / NodeId・BrowseName・単位まで込み。
+        外部スキーマが厳しい相手は Value のみにして Field でリネームする。
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Value"/>
+      <xs:enumeration value="ValueQuality"/>
+      <xs:enumeration value="Full"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="PublishFieldSource">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Value"/>
+      <xs:enumeration value="Quality"/>
+      <xs:enumeration value="SourceTimestamp"/>
+      <xs:enumeration value="ServerTimestamp"/>
+      <xs:enumeration value="NodeId"/>
+      <xs:enumeration value="BrowseName"/>
+      <xs:enumeration value="DisplayName"/>
+      <xs:enumeration value="DataType"/>
+      <xs:enumeration value="Unit"/>
+      <xs:enumeration value="DeviceId"/>
+      <xs:enumeration value="GatewayId"/>
+      <xs:enumeration value="Raw"/>
+      <xs:enumeration value="Constant"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="PublishFieldType">
+    <xs:annotation>
+      <xs:documentation>
+        ペイロードのフィールドを宣言的に組み立てる。
+        未宣言時は Content の既定形。宣言すると**宣言順・宣言名のみ**で出力する。
+      </xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="Source" type="uaether:PublishFieldSource" use="required"/>
+    <xs:attribute name="Name" type="xs:string"/>
+    <xs:attribute name="Value" type="xs:string"/>
+    <xs:attribute name="Format" type="xs:string"/>
+  </xs:complexType>
+
+  <xs:complexType name="PublishType">
+    <xs:annotation>
+      <xs:documentation>
+        Variable 単位で外部システムへの配信を宣言する（→ §8.5.4）。
+        Variable 以外に付くとセマンティック検証エラー PUBLISH_ON_NON_VARIABLE。
+        Connector は未定義 ID を許容する（XSD では解れない）→ CONNECTOR_NOT_FOUND。
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <!-- 変換ステージと同じく unqualified（prefix なし）で書く（→ §4.6.2 の記述規則） -->
+      <xs:element name="Field" type="uaether:PublishFieldType" form="unqualified"
+                  minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="Connector" type="xs:string" use="required"/>
+    <xs:attribute name="Topic" type="xs:string"/>
+    <xs:attribute name="Format" type="uaether:PublishFormat" default="Json"/>
+    <xs:attribute name="Content" type="uaether:PublishContent" default="ValueQuality"/>
+    <xs:attribute name="Trigger" type="uaether:PublishTrigger" default="OnChange"/>
+    <xs:attribute name="IntervalMs" type="xs:unsignedInt"/>
+    <xs:attribute name="Batch" type="xs:boolean" default="false"/>
+    <xs:attribute name="BatchMaxCount" type="xs:unsignedInt" default="100"/>
+    <xs:attribute name="BatchMaxMs" type="xs:unsignedInt" default="1000"/>
+    <xs:attribute name="Enabled" type="xs:boolean" default="true"/>
   </xs:complexType>
 
 </xs:schema>
