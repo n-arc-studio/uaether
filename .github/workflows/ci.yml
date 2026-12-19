@@ -36,6 +36,10 @@ jobs:
   # → LICENSE_POLICY.md / docs/DESIGN.md §7.0。禁止ライセンス混入でビルド失敗
   license:
     runs-on: ubuntu-22.04
+    env:
+      # dotnet-project-licenses は net7.0 で配布されているため、
+      # 7.0 ランタイムを入れずメジャーバージョンで前方互換させる
+      DOTNET_ROLL_FORWARD: Major
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
