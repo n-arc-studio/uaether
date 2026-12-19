@@ -175,10 +175,16 @@ uaether/
 ├── uaether/
 │   └── api.proto                      # gRPC API 定義（→ §5.3）
 ├── schemas/
-│   ├── uaether-addressspace.xsd       # uaether 拡張スキーマ（→ §4.2 / §4.5 / §4.6）
+│   ├── uaether-sugar.xsd              # 糖衣記法スキーマ（NodeSet2 へ変換、→ §4.1.2）
 │   ├── uaether-scene.schema.json      # シーン記述（エンジン非依存）
 │   ├── update-manifest.schema.json    # 配信マニフェスト（→ §8.4.9）
+│   ├── uaether-config.nodeset2.xml    # uaether 固有の型宣言（urn:uaether:config、→ §4.1.1）
 │   └── samples/                       # XSD 検証用フィクスチャ（CI で検証）
+├── companions/                        # コンパニオンモデルの NodeSet2（→ §4.7.6）
+│   ├── _manifest.json                 # 取得元・版・SHA-256・再配布条件
+│   ├── plcopen/
+│   ├── cnc/
+│   └── pa-dim/
 ├── fleet/                             # FleetManager 側台帳（Git 管理可、→ §5.6）
 │   ├── registry.json                  # ゲートウェイ台帳（→ §5.6.2）
 │   ├── devices.json                   # 設備 ↔ ゲートウェイ紐づけ台帳（→ §5.6.4）
@@ -217,11 +223,67 @@ uaether/
 
 ## 4. アドレス空間モデル
 
-### 4.1 基準
+### 4.1 基準：**仕様に準拠し、独自の拡張を行わない**
 
-- **OPC UA NodeSet2** を基準形式とする（型・ノード・参照・データ型定義）
-- uaether 拡張属性を `urn:uaether:extensions` 名前空間で付与する
-- NodeSet2 準拠の XML はそのままインポート可能。拡張属性はオプション
+**uaether のアドレス空間は OPC UA 仕様の範囲内で構成する。** 仕様に存在しない
+属性・参照・XML 要素をアドレス空間に発明しない。これは方針ではなく**制約**である。
+
+| 規則 | 内容 |
+|---|---|
+| **内部表現は NodeSet2 のみ** | アドレス空間のオンメモリ・オンディスク・転送形式は **OPC UA NodeSet2**（`http://opcfoundation.org/UA/2008/02/Types.xsd`）のみ。uaether 固有の XML 形式を**内部に持たない** |
+| **拡張属性を作らない** | UA のノード属性は仕様が定義するものだけを使う。`uaether:Scale` のような**属性の発明は禁止** |
+| **メタデータはノードで表す** | uaether 固有の設定（ドライバ割当・変換・配信）は **Property 変数**（`HasProperty`）と、uaether 名前空間の **ObjectType / VariableType / ReferenceType 宣言**で表す。これは UA の正規の拡張機構であり、コンパニオン仕様と同じ書き方 |
+| **コンパニオン仕様を汚さない** | 他社が定義したコンパニオンモデルの型・NodeId・参照を**改変しない**。uaether 固有の設定は**別名前空間の参照**で隣にぶら下げる |
+| **名前空間 URI の厳格管理** | 全名前空間 URI を台帳で管理（→ §8.4.10）。衝突・変更・削除禁止 |
+
+#### 4.1.1 uaether 固有設定の標準的な表現
+
+「拡張しない」ことは「設定を持てない」ことではない。UA には**型を宣言してメタデータを
+ノードとして公開する**正規の手段があり、コンパニオン仕様は例外なくこの仕組みで書かれている。
+
+| uaether 機能 | 標準的な表現 | 備考 |
+|---|---|---|
+| ドライバ割当 | `uaether:DriverMappingType`（ObjectType）のインスタンスを `uaether:hasDriverMapping` で対象 Variable に接続。子 Property に `DeviceId` / `Address` / `DataType` … | 参照型は uaether 名前空間で宣言 |
+| データ変換 | `uaether:TransformPipelineType`（ObjectType）＋ 子として `uaether:TransformStageType` のインスタンス列。各段は `Index` / `Kind` / `Params` Property | 段順は `Index` Property で表現（参照の並び順に依存しない） |
+| 外部配信 | `uaether:PublishType`（ObjectType）＋ `Connector` / `Topic` / `Format` … Property | → §8.5.4 |
+| 3D シーン参照 | `uaether:SceneObjectType` ＋ `Model` / `Position` / `Rotation` / `Scale` Property | → §5.5.2 |
+| 状態マッピング | `uaether:StateMappingType` ＋ 子 `uaether:StateMappingEntryType` | 3D 表示用 |
+| 操作ポリシー | `uaether:OperationType` ＋ `RequiresConfirmation` / `Permission` Property | → §8.4.11 |
+| 単位・範囲 | **標準属性のまま**（`EngineeringUnits` / `EURange` / `InstrumentRange` / `ValuePrecision`） | 元から標準にある。拡張不要 |
+| アラーム限界 | **標準の Alarm & Condition 機構**（`ExcludedChildren`、Limit Properties） | 独自 `AlarmLimits` は使わない |
+| 多言語表示名 | **標準の `DisplayName` / `Description`（`LocalizedText`）** ＋ `SupportedLocales` | → §12.7.4 |
+
+**型宣言の置き場所**：uaether 固有の ObjectType / VariableType / ReferenceType / DataType は
+`urn:uaether:config`（Version 付き）で宣言し、**NodeSet2 ファイルとして同梱**する。
+外部 UA クライアントはこれらの型を `Browse` / `GetNodes` で辿れるため、
+uaether 専用クライアントを作らなくても設定を**読み出せる**。
+
+> **書き込みについて**：Property は UA 標準の `Write` サービスで変更できる。
+> ただし設定変更は Property 書き込みではなく **uaether の `ApplyEdit` / gRPC API** を
+> 経由させる（検証・楽観ロック・監査・承認を通すため）。Property 書き込みは既定で
+> `CurrentRead` のみ（読み取り専用）とし、API 経由のみ変更可能にする。
+
+#### 4.1.2 糖衣記法（UI・CLI・人間編集用）
+
+NodeSet2 は冗長で人間が編集しにくい（1 ノードに数十行）。そのため**読み書き専用の
+糖衣記法**を用意するが、これは**アドレス空間の表現ではない**。
+
+```
+糖衣記法（uaether-sugar）
+   │ インポート：正規化 → NodeSet2 → セマンティック検証 → アドレス空間
+   ▼
+NodeSet2（内部表現・永続化・転送・エクスポート）
+```
+
+| 項目 | 規則 |
+|---|---|
+| 糖衣の位置づけ | **入力の受け口**。糖衣を内部状態にしない。常に対象ゲートウェイの NodeSet2 が正本 |
+| エクスポート | **NodeSet2 のみ**。糖衣へのエクスポートはしない（二重表現による漂移を防ぐ） |
+| 糖衣スキーマ | `schemas/uaether-sugar.xsd`（旧 `uaether-addressspace.xsd` を改名・役割限定） |
+| 本書の XML 例 | §4.2 / §4.5 / §4.6 / §8.5.4 の例は**すべて糖衣記法**。NodeSet2 への変換規則は §4.1.1 の表に従う |
+| 双方向性 | 糖衣 → NodeSet2 は単方向。**NodeSet2 に糖衣情報で失われるものはない**（Property へ完全展開するため） |
+
+#### 4.1.3 NodeId 割当範囲（安定性の担保）
 
 #### 4.1.1 NodeId 割当範囲（安定性の担保）
 
@@ -246,7 +308,11 @@ NodeId をキーにしているため、再インポートや並び替えで再�
 - 対応表が壊れた場合、NodeId の復元は不可能であるため、バックアップに必ず含める（→ §10.4）
 - 衝突（同一 `BrowsePath` に複数 NodeId）はインポートエラー。暗黙に解決しない
 
-### 4.2 XML スキーマ（uaether 拡張）
+### 4.2 糖衣記法の例（NodeSet2 へ変換される）
+
+> **注意**：以下は §4.1.2 の糖衣記法であり、**アドレス空間の内部表現ではない**。
+> 変換規則は §4.1.1 の表に従う。`urn:uaether:extensions` は糖衣スキーマの名前空間で、
+> アドレス空間に露出する uaether 型は `urn:uaether:config` に置く（→ §4.1.1）。
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -417,11 +483,13 @@ public sealed record DriverMapping
 
 | 機能 | 説明 |
 |---|---|
-| NodeSet2 インポート | 標準 NodeSet2 を読み、共通モデルへ変換 |
-| メーカー独自 XML インポート | 変換器（`IAddressSpaceImporter`）で共通モデルへ変換 |
-| **CSV / Excel インポート** | 現場のタグリスト（Excel）を取り込み。列マッピング UI、単位・スケール・アドレス列を共通モデルへ変換 |
+| **NodeSet2 インポート（正）** | 標準 NodeSet2 を読み、そのままアドレス空間へロードする。**変換しない** |
+| **コンパニオンモデル インポート（正）** | OPC Foundation 公開のコンパニオン NodeSet2 を読み込む（→ §4.7） |
+| 糖衣記法インポート | `uaether-sugar.xsd` を検証 → **NodeSet2 へ正規化** → 上記と同じ経路 |
+| メーカー独自 XML インポート | 変換器（`IAddressSpaceImporter`）で**標準 NodeSet2 + uaether 設定ノード**へ変換 |
+| **CSV / Excel インポート** | 現場のタグリスト（Excel）を取り込み。列マッピング UI、単位・スケール・アドレス列を標準属性＋設定ノードへ変換 |
 | **既存 SCADA タグ移行** | Keyence / Omron / Wonderware 等のタグ DB からの移行ツール（`IAddressSpaceImporter` として実装） |
-| エクスポート | uaether 形式 / NodeSet2 の両方に対応 |
+| エクスポート | **NodeSet2 のみ**。糖衣形式へのエクスポートはしない（二重表現による漂移を防ぐ、→ §4.1.2） |
 | 検証 | スキーマ検証 + 参照整合性チェック（循環参照、欠落 ParentNodeId など） |
 | 差分プレビュー | 既存モデルとの差分をクライアント表示 → 承認後に適用 |
 | Undo/Redo | 編集操作はすべてコマンドパターンで記録 |
@@ -546,7 +614,7 @@ NodeSet2 の `DataType` + `DataTypeEncoding` に準拠し、uaether は XML で�
   **アトミックに 1 回で設備へ送出**（部分書き込みで設備側が不整合状態にならない）
 - 配列要素の子ノードは `ns=1;i=2001[0]` のように**添字付き BrowseName** を持つ
 - **ノード ID の安定性**：配列長が変わると子ノードが増減するが、既存要素の NodeId は
-  変わらない（`NodeIdMap` に `SymbolicName + index` で永続化、→ §4.1.1）
+  変わらない（`NodeIdMap` に `SymbolicName + index` で永続化、→ §4.1.3）
 
 #### 4.5.4 ドライバとの対応
 
@@ -815,6 +883,102 @@ return Math.sqrt(2 * dp / rho) * 3600;  // 補正流量 (m3/h)
 | 局所語義 | `Map` の `To` に**翻訳文字列を入れない**。表示名は §12.7 の `nodes.<culture>.json`。変換は**意味変換**、翻訳は**表示変換**で分離 |
 | 空変換 | 0 段は正当（恒等）。ただし「変換なし」を明示するため UI には「変換なし」と表示 |
 | 削除 | 変換削除は**書き込み権限 + 承認**を要求（制御ループに効くため） |
+
+---
+
+### 4.7 コンパニオンモデル対応
+
+コンパニオン仕様（Companion Specification）は、業界ごとに「この NodeId はこの意味」と
+決めた**標準的な情報モデル**である。uaether はこれを読み込み、**そのままの NodeId・
+BrowseName・型で**公開する。メーカー独自の変換を挟まない。
+
+#### 4.7.1 なぜ対応するのか
+
+| 理由 | 内容 |
+|---|---|
+| **接続先の期待に応える** | MES / SCADA / 分析基盤は「コンパニオン準拠で出せ」と要求する。独自モデルだと对接のために毎回変換表が必要 |
+| **変換表は腐る** | 独自マッピングは運用が始まると誰も維持できなくなる。標準名で出せば維持コストがゼロ |
+| **設備側の標準化が進んでいる** | 近年の PLC / CNC / ロボットはコンパニオン準拠の UA サーバーを内蔵している。集約時に型をそのまま通せる |
+
+#### 4.7.2 対応対象
+
+| コンパニオン仕様 | 対象領域 | 優先度 | 備考 |
+|---|---|---|---|
+| **PLCopen** | モーション制御（軸、 cam、電子カム、状態機械） | **P1** | 運動制御設備 |
+| **Robotic Arms** | 産業ロボット（接合、可動域、状態） | **P2** | FANUC / ABB / KUKA / Yaskawa 集約 |
+| **CNC** | 工作機械（主軸、送り、ツール、アラーム） | **P1** | FOCAS 集約時の受け皿 |
+| **MTConnect** | 工作機械の標準データモデル | **P2** | MTConnect Agent 連携 |
+| **PackML / Weihenstephan** | パッケージング機械 | **P3** | 食品・医薬ライン |
+| **PA-DIM** | プロセス計測器（温度計、圧力計、流量計） | **P1** | プロセスプラント |
+| **Glass** | ガラス製造 | **P3** | — |
+| **Commercial Building Analytics** | ビル管理（空調・照明） | **P3** | BACnet 集約時 |
+| **OPC UA for Robotics / Machinery** | 機械設備の汎用モデル | **P2** | Machinery は基盤として優先度高 |
+| **ISA-95 / IWA-10** | 企業〜生産の階層（ライン、製品、ロット） | **P2** | §15 の ProductContext と接続 |
+| **DIAT** | 診断情報 | **P3** | — |
+| **AutoID** | バーコード・RFID | **P3** | — |
+
+> **優先度は顧客の業界で確定する**（→ §16）。表は初期案。
+
+#### 4.7.3 読み込みの仕組み
+
+```
+コンパニオン NodeSet2（OPC Foundation 公開 / 設備ベンダー提供）
+        │
+        ├─ 検証：NodeSet2 スキーマ + 名前空間台帳との衝突チェック
+        │
+        ├─ 登録：NamespaceTable に URI → Index を採番（永続化）
+        │
+        ├─ ロード：NodeId / BrowseName / 型を**一切変更せず**アドレス空間へ
+        │
+        └─ バインド：uaether の DriverMapping 設定ノードを
+                     uaether:hasDriverMapping で結ぶ（コンパニオンノードは触らない）
+```
+
+| 規則 | 内容 |
+|---|---|
+| **NodeId を変えない** | コンパニオンが定義した NodeId を**そのまま使う**。uaether が再採番しない |
+| **型を改変しない** | コンパニオンの ObjectType / VariableType を**継承して拡張しない**。必要な追加情報は別名前の参照で隣に置く |
+| **名前空間 URI は原文** | `http://opcfoundation.org/UA/PLCopen/` のまま。略称や別 URI に正規化しない |
+| **Index はローカル** | URI → Index の対応はサーバーごとに異なる（他モデルとの並び順）。台帳で永続化する（→ §8.4.10） |
+| **バージョン管理** | コンパニオンのバージョン（`NodeVersion` / URI の版）を台帳に記録。同一モデルの複数版を**併存**できる |
+| **部分適用** | 全ノードを有効化しない。使う Object 型だけインスタンス化する（10 万ノードのモデルでメモリを爆発させない） |
+| **インスタンス生成** | 「モデル（ObjectType）」から「実設備インスタンス」を作る操作は UI / CLI から。`uaether-cli companion instantiate` |
+
+#### 4.7.4 ドライバとの接続
+
+コンパニオンノードは**意味の名前**しか持たない。実設備のアドレス（`DB100.DBW4`）は
+uaether 側の設定ノードが持つ。
+
+```
+uaether:hasDriverMapping
+  ns=3;i=1001 (PLCopen: Axis1.ActualVelocity)  ──────▶  ns=1;i=90001 (DriverMappingType)
+                                                          ├─ DeviceId  = "plc-s7-001"
+                                                          ├─ Address   = "DB100.DBW4"
+                                                          └─ Scale     = 0.1
+```
+
+- **コンパニオンノード側には何も書き込まない**（`CurrentRead` のみ）
+- 設定ノードは `urn:uaether:config` 名前空間。コンパニオン名前空間を汚さない
+- 変換パイプライン（→ §4.6）も同じ設定ノードで結ぶ
+
+#### 4.7.5 インポート時の検証とエラー
+
+| 制約 | エラーコード |
+|---|---|
+| 同名前空間 URI の衝突（別バージョンとの混在） | `COMPANION_NAMESPACE_CONFLICT` |
+| コンパニオン NodeId が既存ノードと衝突 | `COMPANION_NODE_ID_CONFLICT` |
+| 未定義の型参照（依存モデルが読み込まれていない） | `COMPANION_DEPENDENCY_MISSING` |
+| インスタンス化時に必須 Property 未設定 | `COMPANION_INSTANCE_INCOMPLETE` |
+| コンパニオンノードへの書き込み試行 | `COMPANION_READ_ONLY` |
+
+#### 4.7.6 同梱とライセンス
+
+| 項目 | 方針 |
+|---|---|
+| **NodeSet2 ファイルの同梱** | OPC Foundation 公開の NodeSet2 は**再配布条件を確認して同梱**する。確認できないものはユーザーがダウンロードする形にする（`uaether-cli companion fetch`） |
+| **ライセンス** | コンパニオン仕様の NodeSet2 は OPC Foundation の仕様利用条件に従う。`THIRD-PARTY-NOTICES.md` に登録 |
+| **取得元** | `https://reference.opcfoundation.org/` を既定の取得元とし、ハッシュを検証 |
+| **オフライン** | 工場 LAN 遮断環境用に、同梱または社内ミラーから取得可能にする |
 
 ---
 
@@ -2493,6 +2657,12 @@ uaether 自身と設定・モデルをインターネットから自動配信・
 - マルチ NIC 環境向けに `ServerEndpoints` の URL 列挙を設定で制御
 - **名前空間割当台帳**：URI の割当・衝突検知・削除禁止を ConfigStore で管理
   （再起動・再接続後も NodeId が安定することを保証する仕組み）
+- **コンパニオンモデルの名前空間**：URI は**原文のまま**登録（略称・正規化禁止）。
+  同一モデルの複数版を併存でき、`NodeVersion` と版を台帳に記録する（→ §4.7.3）
+- **ServerCapabilities の `NamespaceUris` / `ServerProfileArray`** に読み込み済みの
+  コンパニオン URI を漏れなく列挙する。外部クライアントが「このサーバーは何を語れるか」を
+  探索できることが準拠の要件
+- **`urn:uaether:config`**（uaether 固有の型宣言）も同様に台帳へ登録し、Version を付ける
 
 ---
 
@@ -3226,6 +3396,12 @@ Linux サーバー単体で起動・障害対応できるようにする。
 | `space edit --gateway <gw> -f <xml>` | アドレス空間のドラフト作成 → 検証 → 適用（→ §5.6.3）。`--draft-only` で適用しない |
 | `space conflicts` | 未解決の編集競合一覧 |
 | `space merge --base --ours --theirs` | 3 カラムマージの非対話実行（CI・スクリプト用） |
+| `space export --format nodeset2` | **NodeSet2 のみ**にエクスポート（→ §4.1.2。糖衣への書き出しはしない） |
+| `companion list` | 同梱・読み込み済みのコンパニオンモデルと版（→ §4.7） |
+| `companion fetch <spec> [--version <v>]` | 取得元から NodeSet2 をダウンロードし SHA-256 検証 |
+| `companion load <spec>` | NodeSet2 を**NodeId を変えずに**読み込み、名前空間台帳へ登録 |
+| `companion instantiate <spec> --object <type> --name <n>` | モデル（ObjectType）から実設備インスタンスを生成 |
+| `companion diff <spec> --a <v1> --b <v2>` | コンパニオン版間のノード差分 |
 | `northbound list` / `status` | コネクタ一覧と状態（送信件数・滞留・破棄・最後の成功時刻） |
 | `northbound test <id> --node <id>` | 1 件実際に送って応答を確認（本番配信経路の疎通確認） |
 | `northbound replay --since <t> [--node <id>]` | WAL から未送信／期間指定データを再送 |
@@ -3347,7 +3523,7 @@ uaether は OPC UA サーバーとして**標準の言語機構**に準拠する
 | 解決規則 | 完全一致 → 言語一致（`es-MX`→`es-ES`）→ `en-US` → `Locale` 指定なしの値 |
 | 既定言語 | セッションの `AcceptLanguageList` が空の場合はサーバー既定（設定、既定 `ja-JP`） |
 | ノード名の補完 | NodeSet2 に無い言語は `nodes.<culture>.json`（`SymbolicName` 基準）で**実行時に補完**。NodeSet を書き換えない |
-| NodeId 安定性 | **言語切替で NodeId は一切変わらない**（→ §4.1.1）。翻訳は表示層のみ |
+| NodeId 安定性 | **言語切替で NodeId は一切変わらない**（→ §4.1.3）。翻訳は表示層のみ |
 | イベント | `Event` の `LocalizedText` フィールドも同じ解決規則に従う |
 
 #### 12.7.5 ログ・監査・スクリプトの言語
@@ -3462,6 +3638,7 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 | 編集セッション | 同一ゲートウェイで同時編集セッション 50、競合検出は楽観ロック（`revision`）。ドラフト編集はゲートウェイオフラインでも成立（→ §5.6.3） |
 | ノースバウンド | 10 万点/秒の配信を 4 コアで処理。外部システム停止時に **100 万件を WAL に滞留**可能。復旧後の再送は 5 分以内に追いつく。破棄時は必ずメトリクス化（→ §8.5） |
 | リバース接続 | Listen Endpoint 100 件、確立セッション 500 件。切断からの再接続 60 秒以内（指数バックオフ）。サーバー側インバウンドポート **0**（→ §8.4.13） |
+| コンパニオンモデル | 1 モデル 10 万ノードの NodeSet2 ロード ≤ 10 秒、追加メモリ ≤ 200 MB。**部分適用（使う Object 型のみインスタンス化）**が前提（→ §4.7.3） |
 
 ---
 
@@ -3506,6 +3683,8 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 | **アドレス空間編集** | 楽観ロックの競合検出（同一 `revision` の二重適用拒否）、3 カラムマージの結果、ドラフトのゲートウェイ側再検証（Fleet 側を通過してもゲートウェイで拒否される）、`AddressSpaceEdit` なしでの全書込み系拒否、オフライン中のドラフト編集と再接続後の適用、テンプレート適用の部分失敗時のロールバック、NodeId の再採番が起きないこと |
 | **リバース接続** | サーバー側がクライアントの Listen Endpoint へ接続を張ること、折り返しソケット上で Session / Publish / Subscription が成立すること、`None` ポリシーの拒否、未承認証明書の拒否、`allowedHosts` 外ホストの拒否、`readOnly` エンドポイントからの `Write` / `Call` 拒否、Endpoint 消失時の再接続（指数バックオフ）、`AuditOpenSecureChannelEvent` の `connectionDirection=Reverse` |
 | **ノースバウンド** | 変換後の値が配信されること（生値ではない）、`Bad` 品質の値がそのまま配信されること、外部システム停止時の WAL 滞留と復旧後の再送順序、滞留上限超過時の**古い順の破棄とメトリクス計上**、`MessageId` の一意性（受信側の冪等）、`<Field>` によるペイロード組み立て（宣言順・宣言名のみ）、`CONNECTOR_NOT_FOUND` / `PUBLISH_ON_NON_VARIABLE`、TLS 未設定の本番拒否、`sensitive="true"` のマスキング、未登録ホストへの接続拒否 |
+| **NodeSet2 準拠** | エクスポートした NodeSet2 が OPC UA の XSD に対して妥当であること、糖衣インポート → NodeSet2 → 糖衣の往復で**情報が欠落しない**こと、uaether 固有の型が `urn:uaether:config` 以外に現れないこと、`ServerProfileArray` / `NamespaceUris` の列挙が実ロード状態と一致すること |
+| **コンパニオンモデル** | 読み込み後に**NodeId・BrowseName・型が元ファイルと完全一致**すること（再採番が起きないこと）、名前空間 URI の原文保持、同一モデル複数版の併存、未読み込み依存型の拒否（`COMPANION_DEPENDENCY_MISSING`）、コンパニオンノード書き込みの拒否（`COMPANION_READ_ONLY`）、部分適用でメモリが爆発しないこと、`uaether:hasDriverMapping` の結線が変換・配信・3D に正しく効くこと |
 | **設備台帳** | 自動収集属性と手動属性の衝突解決（自動優先、`manualOverride` のみ手動維持）、`gatewayId` 変更が移管履歴として記録されること、重複シリアル検出、未紐づけ設備の検出、`assetTag` による 3D シーン相関、ノード索引の破損時再構築（値が失われないこと） |
 
 ---
@@ -3522,7 +3701,8 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
       `THIRD-PARTY-NOTICES.md`、`docs/FORKS.md`
 - [x] CI のライセンス検査（`build/check-licenses.ps1` + `.github/workflows/ci.yml` の `license` ジョブ）
       ＋ `InvariantGlobalization=true` の検出
-- [x] `schemas/uaether-addressspace.xsd`（§4.2 / §4.5 構造体・配列 / §4.6 変換ステージ 35 種）
+- [x] `schemas/uaether-sugar.xsd`（§4.2 / §4.5 構造体・配列 / §4.6 変換ステージ 35 種。
+      当初名 `uaether-addressspace.xsd` → §4.1 の方針変更に伴い改名）
 - [x] `schemas/samples/factory-basic.xml` ＋ XSD 検証テスト（`Category=Schema`、CI の `schema` ジョブ）
 - [x] `schemas/uaether-scene.schema.json`、`schemas/update-manifest.schema.json`
 - [x] `uaether/api.proto`（§5.3 全サービス + §5.3.1 エラーモデル。protoc で構文検証済み）
@@ -3537,7 +3717,11 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 - [x] `uaether.sln` とプロジェクト骨格作成（Phase 0）
 - [x] **ライセンスポリシー適用**：`LICENSE`、`LICENSE_POLICY.md`、CI の `license-checker`、
       `THIRD-PARTY-NOTICES.md` 自動生成（Phase 0）
-- [ ] `Uaether.AddressSpace`：XML スキーマ定義、パース、モデル
+- [ ] **NodeSet2 を内部表現にする（→ §4.1）**：NodeSet2 のパース / ロード / エクスポート、
+      `urn:uaether:config` の型宣言（`uaether-config.nodeset2.xml`）、
+      糖衣記法 → NodeSet2 の正規化器（`uaether-sugar.xsd` 検証）
+- [ ] **糖衣 ⇄ NodeSet2 の往復テスト**（情報欠落がないことを担保）
+- [ ] `Uaether.AddressSpace`：モデル、参照整合性検証、`NodeIdMap`
 - [ ] **構造体型の基礎（→ §4.5）**：型定義、エンコード/デコード（`IBinaryLayout`）、
       エンディアン・アライメント、単一ノードモード（A）
 - [ ] **データ変換パイプライン（→ §4.6）**：宣言ステージ（数値・文字列・型・品質）、
@@ -3608,6 +3792,15 @@ MonitoredItem を外部クライアントが購読し、値変更を受け取れ
 - [ ] FileNode（FileSystem / Open / Read / Write / GetFileProperties / Delete）
 - [ ] ファイル操作の権限（FileRead / FileWrite）とパスホワイトリスト
 - [ ] クライアント：イベント履歴 / 監査ログ / トレンドビュー / ファイルビュー
+
+**コンパニオンモデル（→ §4.7）**
+- [ ] コンパニオン NodeSet2 の読み込み（**NodeId・BrowseName・型を変えない**）
+- [ ] 名前空間台帳への URI 原文登録、複数版の併存、`ServerProfileArray` / `NamespaceUris` への列挙
+- [ ] 部分適用（使う Object 型のみインスタンス化）とガードレール
+- [ ] `uaether:hasDriverMapping` によるコンパニオンノード ⇄ ドライバ設定の結線
+- [ ] `uaether-cli companion list / fetch / load / instantiate / diff`
+- [ ] 同梱対象の再配布条件確認と `_manifest.json`（SHA-256 検証）
+- [ ] 初期同梱：PLCopen / CNC / PA-DIM（顧客業界に応じて調整、→ §16）
 
 ### Phase 5：デジタルツイン・操作（メソッド呼び出し）
 
@@ -3834,6 +4027,10 @@ uaether が集めた値を**外へ出す**層（→ §8.5）と、**外から守
 | WAL の**保持上限** | 滞留上限（既定 100 万件）と超過時の破棄方針。ディスク容量との权衡 | Phase 10 |
 | Reverse Connect の**運用主体** | Listen Endpoint をクライアント側で開ける相手がいるか。無ければフォワード＋社内ミラーにフォールバック | Phase 10 着手前 |
 | Avro / Protobuf の**スキーマレジストリ** | Confluent Schema Registry を必須にするか、スキーマをローカル管理にするか | Phase 10 |
+| コンパニオンモデルの**同梱範囲** | 対象業界（モーション / 工作機械 / プロセス / ロボット）と、同梱 versus `companion fetch` の線引き | Phase 4 着手前 |
+| コンパニオン NodeSet2 の**再配布条件** | OPC Foundation の仕様利用条件で再配布可能な範囲の確認。不可なものは取得のみ | Phase 4 着手前 |
+| `urn:uaether:config` の**公開方針** | uaether 固有の型宣言を外部クライアントに公開するか（設定が読める）、内部専用にするか | Phase 1 |
+| Property 書き込みの**可否** | 設定変更を API 経由に限定するか、Property 書き込みも許すか（→ §4.1.1 の既定は読み取り専用） | Phase 1 |
 
 ### 追加機能として検討中（未採用）
 

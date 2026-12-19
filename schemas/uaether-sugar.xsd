@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  uaether アドレス空間スキーマ（→ docs/DESIGN.md §4.2 / §4.5 / §4.6）
+  uaether 糖衣記法スキーマ（uaether-sugar）（→ docs/DESIGN.md §4.1.2 / §4.2 / §4.5 / §4.6）
 
-  基準：OPC UA NodeSet2 に uaether 拡張属性を付与する形式。
-  NodeSet2 準拠 XML は IAddressSpaceImporter 経由で変換するため、本スキーマは
-  uaether ネイティブ形式のみを定義する。
+  **これはアドレス空間の表現ではない。** アドレス空間の内部表現・永続化・転送・
+  エクスポートは OPC UA NodeSet2 のみ（→ §4.1）。本スキーマは、NodeSet2 が
+  人間編集に冗長なための**入力の受け口**を定義する。
+
+  読み込み時：本スキーマで検証 → NodeSet2 へ正規化（→ §4.1.1 の変換規則）
+            → セマンティック検証 → アドレス空間へロード
+  エクスポート：NodeSet2 のみ。本形式への書き出しは行わない。
+
+  uaether 固有の設定は、正規化後に urn:uaether:config の ObjectType /
+  ReferenceType インスタンス（Property 変数）として表現される。
+  アドレス空間に urn:uaether:extensions の型は現れない。
 
   注：XSD 1.0 は「属性値に応じて子要素を条件化する」表現力を持たないため、
   §4.6.1 の「Transform は Variable のみ」は本スキーマでは**緩く**受け、

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   uaether アドレス空間サンプル（→ docs/DESIGN.md §4.2 / §4.5 / §4.6）
-  schemas/uaether-addressspace.xsd に対する検証用フィクスチャ。
+  schemas/uaether-sugar.xsd に対する検証用フィクスチャ。
+  これは糖衣記法であり、アドレス空間の内部表現は NodeSet2（→ DESIGN.md §4.1）。
 -->
 <uaether:AddressSpace
     xmlns:uaether="urn:uaether:extensions"

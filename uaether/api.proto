@@ -103,7 +103,7 @@ message DataValue {
 
 message AddressSpaceSnapshot {
   Revision revision = 1;
-  string xml = 2;                       // uaether-addressspace.xsd 準拠（→ §4.2）
+  string xml = 2;                       // 糖衣記法（uaether-sugar.xsd）または NodeSet2（→ §4.1.2）
   repeated Diagnostic diagnostics = 3;
 }
 

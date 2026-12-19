@@ -4,7 +4,8 @@ using System.Xml.Schema;
 namespace Uaether.AddressSpace.Tests;
 
 /// <summary>
-/// schemas/uaether-addressspace.xsd とサンプルの整合を検証する（→ CI の schema ジョブ）。
+/// schemas/uaether-sugar.xsd とサンプルの整合を検証する（→ CI の schema ジョブ）。
+/// これは糖衣記法のスキーマであり、アドレス空間の内部表現は NodeSet2（→ §4.1）。
 /// </summary>
 public sealed class AddressSpaceSchemaTests
 {
@@ -12,7 +13,7 @@ public sealed class AddressSpaceSchemaTests
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
 
     private static string XsdPath =>
-        Path.Combine(RepoRoot, "schemas", "uaether-addressspace.xsd");
+        Path.Combine(RepoRoot, "schemas", "uaether-sugar.xsd");
 
     [Fact]
     [Trait("Category", "Schema")]
