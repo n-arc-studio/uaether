@@ -1,6 +1,6 @@
 # uaether
 
-**OPC UA を中心軸に、工場設備を「情報モデル」として抽象化するソース公開型のデバイスサーバー ＋ 3D デジタルツイン基盤。**
+**OPC UA を中心軸に、工場設備を「情報モデル」として抽象化するデバイスサーバー ＋ 3D デジタルツイン基盤。ソースコードは閲覧用に公開しています。**
 
 `ua`（OPC UA）と `aether`（エーテル：万物を繋ぐ媒質）を掛けた造語です。
 PLC・CNC・計測器のデータを OPC UA 情報モデルとして集約し、Godot 上の 3D オブジェクトとして
@@ -24,26 +24,21 @@ PLC・CNC・計測器のデータを OPC UA 情報モデルとして集約し、
 | **ドライバ拡張** | `IDriver` インターフェースでプラグイン可能。独自プロトコルを後付けできる |
 | **多言語** | ICU グローバリゼーション必須。全言語・多通貨・RTL 対応を設計段階から前提 |
 
-## ライセンス（先に読むこと）
+## 利用条件・著作権
 
-uaether は **[Business Source License 1.1（BUSL-1.1）](LICENSE)** で提供します。
+ソースコードは**閲覧用**に公開していますが、オープンソースとしての利用許諾はありません。
+著作権は n-arc studio（個人著作権者）に留保されます。
 
-| 用途 | 可否 |
-|---|---|
-| 閲覧・学習・研究・評価・PoC・開発／テスト環境での使用 | **自由（無償）** |
-| 改変・フォーク・派生品の作成 | **自由（無償）** |
-| 非生産環境での**無償**再配布 | **自由（無償）** |
-| **本番環境での稼働（正式運用）** | **要ライセンス契約** |
-| 顧客への納品・製品への組み込み | **要ライセンス契約** |
-| **uaether およびその改変品・派生品を有償で販売すること** | **禁止** |
+- ソフトウェアの利用、複製、改変、配布、二次的著作物の作成は許可していません。
+- GitHub 上で閲覧やフォークができる場合も、GitHub 利用規約上の範囲を超えてコードを利用する許諾ではありません。
+- 会社による製品化・運用などの権利関係は、現在提案前であり、本リポジトリの公開によって許諾されるものではありません。
+- `docs/` と `schemas/` の文書・スキーマはソフトウェアとは別に CC BY 4.0 で提供します。第三者ソフトウェアは各ライセンスに従います。
 
-2 つの柱があります。
+> **過去の公開版について:** Git 履歴には Apache License 2.0 および Business Source License 1.1
+> で公開された版があります。その条件で取得された過去版の利用許諾を、現在の表記によって
+> 遡って取り消すことはできません。過去版は取得時点のライセンス条件に従います。
 
-1. **正式運用は法人経由。** 個人が業務として本番運用する場合は、所属法人（Another Ware Co., Ltd.）を経由してライセンスを締結してください。手続は [docs/LICENSING.md](docs/LICENSING.md)。
-2. **販売は禁止。** フォークして作り替えることは自由ですが、uaether（またはその派生品）を**それ自体に値をつけて売ることはできません**。有償で提供できるのは導入作業・教育・サポート等の付随役務、および MIT の SDK で作る独自ドライバです。詳細は [LICENSE の「付記：販売の禁止」](LICENSE)。
-
-各バージョンは **Change Date（最初の一般配布日から 4 周年）経過後に Apache License 2.0 に切り替わります。**
-その時点でそのバージョンの販売制限は消滅します。テキストは [LICENSE-APACHE-2.0](LICENSE-APACHE-2.0)。
+詳細は [LICENSE](LICENSE) と [docs/LICENSING.md](docs/LICENSING.md) を参照してください。
 
 ---
 
@@ -130,7 +125,7 @@ pwsh -File build/check-licenses.ps1
 
 | ドライバ | 状態 | ライセンス |
 |---|---|---|
-| Virtual（シミュレータ） | ✅ 実装済み | uaether 本体 |
+| Virtual（シミュレータ） | ✅ 実装済み | uaether 本体（利用許諾なし） |
 | Modbus TCP | ✅ 実装済み | NModbus（MIT） |
 | OPC UA Client | 🟡 実装中 | OPC Foundation MIT |
 | Siemens S7comm | ⏳ 計画 | S7NetPlus（MIT） |
@@ -143,8 +138,7 @@ pwsh -File build/check-licenses.ps1
 
 ## フォーク・再配布
 
-フォークして改変・再配布することは自由だが、BUSL-1.1 の条件（ライセンス表示の保持、
-派生品も本ライセンスに従うこと、生産環境での使用には契約が必要）を満たすこと。
+ソースコードの閲覧用公開であり、フォーク・改変・再配布・二次利用の許諾はありません。
 詳細は [docs/FORKS.md](docs/FORKS.md)。
 
 ## 文書
@@ -156,7 +150,7 @@ pwsh -File build/check-licenses.ps1
 | [docs/ADDRESSSPACE.md](docs/ADDRESSSPACE.md) | アドレス空間モデルと `uaether-sugar` XSD |
 | [docs/PROTOCOLS.md](docs/PROTOCOLS.md) | プロトコル別実装メモ |
 | [docs/FORKS.md](docs/FORKS.md) | フォーク・再配布ガイドライン |
-| [docs/LICENSING.md](docs/LICENSING.md) | ライセンス契約の手続 |
+| [docs/LICENSING.md](docs/LICENSING.md) | 利用条件と権利関係 |
 | [LICENSE_POLICY.md](LICENSE_POLICY.md) | 依存ライセンスの許容／禁止ポリシー |
 | [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | サードパーティライセンス一覧 |
 
@@ -177,24 +171,18 @@ plant LAN.
 
 ### License
 
-uaether is licensed under the **Business Source License 1.1** ([LICENSE](LICENSE)).
+The current source is publicly available for inspection only. It is **not licensed for reuse**.
+No permission is granted to use, copy, modify, distribute, or create derivative works of the
+software. Public visibility or a GitHub-hosted fork does not grant rights beyond those provided
+by applicable law and GitHub's Terms of Service.
 
-- **Free:** viewing, learning, research, evaluation, PoC, development and test environments,
-  forking, creating derivative works, and redistributing them **at no charge**.
-- **Requires a commercial agreement:** production use (running it against real equipment or
-  in a live process), shipping to customers, or embedding in a product.
-- **Selling is prohibited:** you may fork and modify uaether freely, but you may **not** sell
-  uaether or any derivative of it for a price. Paid work is limited to accompanying services
-  (implementation, training, support) and your own assets/modules — including drivers built
-  against the MIT-licensed plugin SDK.
-- **Individuals using uaether for work must license it through their employer**
-  (Another Ware Co., Ltd.). See [docs/LICENSING.md](docs/LICENSING.md).
-- Each version converts to the **Apache License 2.0** ([LICENSE-APACHE-2.0](LICENSE-APACHE-2.0))
-  four years after its first public distribution, at which point the selling restriction lapses
-  for that version.
+Earlier revisions were published under different license terms, including Apache License 2.0
+and Business Source License 1.1.
+Those terms are not retroactively withdrawn for copies received under them; see the license
+attached to the specific revision.
 
-Third-party dependencies keep their own licenses (MIT / Apache 2.0 / MPL 2.0 / LGPL / SIL OFL),
-listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Documentation and schemas are CC BY 4.0.
+Documentation and schemas under `docs/` and `schemas/` are separately licensed under CC BY 4.0.
+Third-party dependencies retain their respective licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## 免責
 

@@ -1,162 +1,23 @@
-# uaether ライセンス
+Copyright (c) 2026 n-arc studio. All rights reserved.
 
-uaether のソースコードは **Business Source License 1.1（BUSL-1.1）** で提供します。
-要約は次の通りです。**法的に拘束力があるのは下の「Business Source License 1.1」本文です。**
+This repository is made publicly available for source-code inspection only.
+No license or other permission is granted to use, reproduce, modify, distribute,
+sublicense, or create derivative works of the software in this repository,
+except for rights expressly provided by applicable law or the GitHub Terms
+of Service for hosting and displaying a public repository.
 
-| 用途 | 可否 |
-|---|---|
-| 閲覧・学習・研究・評価・PoC・開発／テスト環境での使用 | **自由（無償）** |
-| 個人が私的・趣味の範囲で使うこと | **自由（無償）** |
-| 改変、フォーク、派生品の作成 | **自由（無償）** |
-| 非生産環境での**無償**再配布（ライセンス表示の保持が条件） | **自由（無償）** |
-| **本番環境での稼働（正式運用）** | **要ライセンス契約** |
-| 顧客・第三者への納品、製品への組み込み | **要ライセンス契約** |
-| uaether を使った導入支援・教育・サポートなどの**役務**（uaether 自体に値を付けない） | **販売に該当しない** |
-| **uaether およびその改変品・派生品を有償で販売すること** | **禁止（契約でも原則認めない）** |
+Public visibility, access to the source code, or a GitHub-hosted fork does not
+grant permission to use this software outside the rights described above.
 
-「正式に運用する」場合の手続は **[docs/LICENSING.md](docs/LICENSING.md)** を参照してください。
-uaether を業務として本番運用する個人・団体は、**所属法人（Another Ware Co., Ltd.）を経由して**
-権利処理を行う必要があります。
+日本語:
 
-**フォークして改変すること自体は自由ですが、uaether およびその改変品・派生品を「それ自体に値をつけて」配布・販売することはできません。**
-有償で提供できるのは導入作業・教育・サポート等の付随役務に限ります。
-詳細は下の「付記：販売の禁止」を参照してください。
+本リポジトリはソースコードの閲覧を目的として公開しています。
+適用法令または GitHub 利用規約が明示的に認める範囲を除き、本ソフトウェアの
+利用、複製、改変、配布、サブライセンス、二次的著作物の作成を許諾しません。
 
----
+リポジトリが公開されていること、ソースコードを閲覧できること、または GitHub 上で
+フォークできることは、GitHub 上の許可範囲を超えてソフトウェアを利用する許諾を
+意味しません。
 
-## Business Source License 1.1
-
-**Licensor:** n-arc studio / Another Ware Co., Ltd.
-
-**Licensed Work:** uaether — OPC UA デバイスサーバーおよび 3D デジタルツイン基盤。
-本ライセンスは本リポジトリに含まれる uaether のすべてのバージョンに適用します。
-
-**Additional Use Grant:**
-次の用途に限り、生産環境以外での使用に加えて生産環境での使用も認めます。
-
-1. 個人が私的・趣味の目的で、第三者に提供しない範囲で使用すること。
-2. 学習、研究、評価、概念実証（PoC）、開発環境、テスト環境、デモ環境での使用。
-   ただし当該環境が実設備・実プロセスの制御または実運用データの配信に
-   用いられている場合は生産環境とみなす。
-3. Another Ware Co., Ltd.（n-arc studio）の従業員および業務委託先による、
-   同社の業務としての使用。
-
-上記 1〜3 に該当しない生産環境での使用、および第三者への提供・再配布は、
-Licensor またはその関連会社・承認済み再販業者との商業ライセンス契約を要します。
-
-**Change Date:** 各バージョンについて、そのバージョンの最初の一般配布日から 4 周年。
-2026 年 12 月 31 日以前に配布されたバージョンの Change Date は **2030-12-31（UTC）** とする。
-
-**Change License:** Apache License 2.0（本文は [`LICENSE-APACHE-2.0`](LICENSE-APACHE-2.0) に同梱）
-
----
-
-License text copyright © 2017 MariaDB Corporation Ab, All Rights Reserved.
-"Business Source License" is a trademark of MariaDB Corporation Ab.
-
-## Terms
-
-The Licensor hereby grants you the right to copy, modify, create derivative
-works, redistribute, and make non-production use of the Licensed Work. The
-Licensor may make an Additional Use Grant, above, permitting limited
-production use.
-
-Effective on the Change Date, or the fourth anniversary of the first publicly
-available distribution of a specific version of the Licensed Work under this
-License, whichever comes first, the Licensor hereby grants you rights under
-the terms of the Change License, and the rights granted in the paragraph
-above terminate.
-
-If your use of the Licensed Work does not comply with the requirements
-currently in effect as described in this License, you must purchase a
-commercial license from the Licensor, its affiliated entities, or authorized
-resellers, or you must refrain from using the Licensed Work.
-
-All copies of the original and modified Licensed Work, and derivative works
-of the Licensed Work, are subject to this License. This License applies
-separately for each version of the Licensed Work and the Change Date may vary
-for each version of the Licensed Work released by Licensor.
-
-You must conspicuously display this License on each original or modified copy
-of the Licensed Work. If you receive the Licensed Work in original or
-modified form from a third party, the terms and conditions set forth in this
-License apply to your use of that work.
-
-Any use of the Licensed Work in violation of this License will automatically
-terminate your rights under this License for the current and all other
-versions of the Licensed Work.
-
-This License does not grant you any right in any trademark or logo of
-Licensor or its affiliates (provided that you may use a trademark or logo of
-Licensor as expressly required by this License).
-
-TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSED WORK IS PROVIDED ON
-AN "AS IS" BASIS. LICENSOR HEREBY DISCLAIMS ALL WARRANTIES AND CONDITIONS,
-EXPRESS OR IMPLIED, INCLUDING (WITHOUT LIMITATION) WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, AND
-TITLE.
-
----
-
-## 付記：販売の禁止（Licensor が配布条件として課す追加条項）
-
-uaether の**改変、フォーク、派生品の作成、および無償の再配布は自由**である。
-しかし uaether およびその改変品・派生品を**「それ自体に値をつけて」配布・販売してはならない。**
-これは Licensor が本ワークの配布に付す条件であり、本リポジトリから取得したすべてのコピーに適用される。
-
-### 禁止となる例
-
-- uaether、または uaether を基に改変したサーバー／クライアントを「自社製品」として有償で販売する
-- uaether を同梱したアプライアンス・パッケージを、uaether の分を含む価格で販売する
-- uaether のホスティングを「uaether ○○ Cloud」のように本体そのものを商品として有償提供する
-- フォーク品を有償で配布する（名称を変えても、実体が uaether の派生品であれば禁止）
-
-### 有償で提供できるもの
-
-次の付随的な役務・独自資産は、uaether の販売には該当しないため有償で提供できる。
-
-- 導入・設置・設定・移行作業、システムインテグレーション
-- 教育・トレーニング・コンサルティング
-- サポート・保守・SLA・障害対応
-- uaether 上で構築する独自の情報モデル、設備シナリオ、3D アセット、設定一式
-- `Uaether.Drivers.Plugin.Sdk`（**MIT**）で作る独自のドライバ・追加モジュール。
-  これらは uaether の派生品ではないため、クローズソース・有償で配布してよい
-- uaether を使った運用代行・データ提供などの役務
-
-**判断基準:** 顧客が支払う対価が「uaether そのもの」に対して発生するなら禁止、
-「役務・独自の資産・追加モジュール」に対して発生するなら可。
-
-### 契約でも原則認めない理由
-
-本番運用（生産環境での使用）はライセンス契約により許諾するが、
-**uaether 本体・派生品の再販売権は契約の対象外**とする。
-Licensor は再販売を認める場合、個別に書面で行う。口頭・黙示の許諾は行わない。
-
-### Change Date 経過後
-
-Change Date を過ぎたバージョンは Apache License 2.0 に切り替わるため、
-**そのバージョンの販売制限は消滅する。** Change Date は上記のとおり各バージョンの
-初回一般配布日から 4 周年である。この経路により、長期的には市場での再販売が可能になる。
-
-### BUSL-1.1 との関係
-
-BUSL-1.1 の Covenants of Licensor は Additional Use Grant により追加の制限を課すことを
-許さないため、本条項は Additional Use Grant の中には置かず、Licensor が配布に付す
-独立の条件として記載している。BUSL-1.1 の本文（上記）は変更していない。
-
----
-
-## 付記（日本語による補足。BUSL-1.1 の条件を変更するものではない）
-
-- **Change License に Apache License 2.0 を選んだ理由:** BUSL-1.1 の Covenants of Licensor は
-  GPL-2.0 以降、またはそれと互換のあるライセンスを指定することを要求する。
-  Apache License 2.0 は GPL-3.0 と互換であるためこの条件を満たす。
-  Change Date 経過後は、uaether は Apache License 2.0 の下で自由に使用・再配布できる。
-- **サードパーティ依存のライセンスは本ライセンスの影響を受けない。**
-  同梱する依存（MIT / Apache 2.0 / MPL 2.0 / LGPL / SIL OFL 等）は各自のライセンスに従う。
-  一覧は [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
-- **ドキュメント・スキーマ**（`docs/`、`schemas/`）は **CC BY 4.0** で提供する。
-  情報モデルの普及を目的として、この限りは自由に複製・改変・再配布できる。
-- **`Uaether.Drivers.Plugin.Sdk` は MIT** の予定。外部ドライバ実装の障壁を最小化するため。
-- **商標:** uaether の名称とロゴの商標権は Licensor に帰属する。
-  本ライセンスは商標使用権を付与しない。
+`docs/` および `schemas/` の文書・スキーマは、本ソフトウェアとは別に CC BY 4.0
+で提供します。第三者ソフトウェアは、それぞれのライセンスに従います。

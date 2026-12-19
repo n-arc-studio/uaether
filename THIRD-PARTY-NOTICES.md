@@ -8,13 +8,11 @@
 
 | 配布物 | ライセンス |
 |---|---|
-| uaether-core（サーバー） | Business Source License 1.1（Change Date 経過後は Apache License 2.0） |
-| Uaether.Drivers.Plugin.Sdk | MIT |
-| Godot クライアント（自社コード） | Business Source License 1.1 |
+| uaether-core（サーバー） | All rights reserved（利用許諾なし。閲覧のみ） |
+| Godot クライアント（自社コード） | All rights reserved（利用許諾なし。閲覧のみ） |
 | ドキュメント・スキーマ | CC BY 4.0 |
 
-uaether 本体のライセンス本文は `LICENSE`（BUSL-1.1）、Change License の Apache 2.0 テキストは
-`LICENSE-APACHE-2.0`。契約手続は `docs/LICENSING.md`。
+ソフトウェアの利用条件は `LICENSE` を参照してください。
 
 ## 実行時依存（予定）
 

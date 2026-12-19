@@ -207,8 +207,7 @@ uaether/
 ├── scripts/                           # ユーザー追加のメソッド内装スクリプト（→ §8.4.12）
 │   └── <line>/<method>.js | .lua
 ├── README.md                          # プロジェクト概要
-├── LICENSE                            # uaether 本体のライセンス（BUSL-1.1）
-├── LICENSE-APACHE-2.0                 # Change License（Apache 2.0）の本文
+├── LICENSE                            # ソフトウェアの利用条件（閲覧のみ、利用許諾なし）
 ├── THIRD-PARTY-NOTICES.md             # 依存ライセンス一覧（CI で自動生成）
 ├── LICENSE_POLICY.md                  # §7.0 の運用ルール
 ├── tests/
@@ -220,7 +219,7 @@ uaether/
     ├── PROTOCOLS.md                   # プロトコル対応詳細
     ├── ADDRESSSPACE.md                # XML スキーマ仕様
     ├── FORKS.md                       # フォーク・再配布ガイドライン
-    └── LICENSING.md                   # ライセンス契約の手続
+    └── LICENSING.md                   # 利用条件と権利関係
 ```
 
 ---
@@ -2174,27 +2173,19 @@ function onMessage(buf, ctx) {
 
 #### uaether 本体のライセンス
 
-uaether 本体は **Business Source License 1.1（BUSL-1.1）**。
-非生産環境（学習・研究・評価・PoC・開発／テスト）での使用・改変・フォーク・無償再配布は自由、
-**本番環境での稼働・第三者への提供はライセンス契約を要し、
-uaether 本体・派生品の有償販売は契約でも原則認めない。**
-Change Date（最初の一般配布日から 4 周年）経過後は Apache License 2.0 に切り替わる。
+uaether のソフトウェアコードは **All Rights Reserved（利用許諾なし）**。
+ソースコードは閲覧用に公開し、利用・複製・改変・配布・二次的著作物の作成は許諾しない。
+`docs/` と `schemas/` の文書・スキーマはソフトウェアとは別に CC BY 4.0 で提供する。
 
 | 配布物 | ライセンス | 理由 |
 |---|---|---|
-| `uaether-core`（サーバー） | **BUSL-1.1**（Change Date 後は **Apache 2.0**） | 評価・学習は自由にでき、本番運用は法人経由で権利処理する。再販売は禁止 |
-| `Uaether.Drivers.Plugin.Sdk` | **MIT** | 外部実装の障壁を最小化。**SDK で作ったドライバは派生品ではないためクローズ・有償配布可** |
-| Godot クライアント | **BUSL-1.1**（自社コード）+ Godot ランタイム MIT | 本体と同じ条件 |
+| `uaether-core`（サーバー） | **利用許諾なし**（`LICENSE` 参照） | 公開目的は閲覧のみ |
+| `Uaether.Drivers.Plugin.Sdk` | **利用許諾なし** | 本リポジトリ内のコードを再利用できない |
+| Godot クライアント | **利用許諾なし** + Godot ランタイム MIT | ソフトウェアコードは閲覧のみ |
 | ドキュメント・スキーマ | **CC BY 4.0** | 情報モデルの普及が製品価値を高める |
 
-**BUSL-1.1 を選んだ理由**：「誰でも自由に触れるが、正式運用は法人経由」という要求を
-既存の書式で満たす。Change License として BUSL の Covenants が要求する GPL 互換ライセンス
-（GPL-3.0 と互換な Apache 2.0）を指定できるため、4 年後に完全オープン化する経路を
-法的に担保できる。個人が業務で使う場合は所属法人を経由する（→ `docs/LICENSING.md`）。
-
-**販売の禁止**は BUSL の Additional Use Grant には置けない（追加の制限を課せないため）、
-Licensor が配布に付す独立条件として `LICENSE` に記載する。
-有償で許容するのは付随役務（導入・教育・サポート）と MIT SDK 由来の追加モジュールに限る。
+著作権者は個人であり、趣味として開発している。会社での製品化・運用などは提案前であり、
+本リポジトリの公開によって会社または第三者に利用権を付与しない（→ `docs/LICENSING.md`）。
 
 #### 適用ルール
 
@@ -2249,7 +2240,7 @@ uaether 本体の配布物には含めない。
 これにより、ライセンス取得済みのパートナーや顧客が自社でメーカープロトコルを実装できる。
 
 ```
-uaether 本体（BUSL-1.1。依存は MIT / Apache / MPL 混在）
+uaether 本体（利用許諾なし。依存は各第三者ライセンスに従う）
   └── Uaether.Drivers.Plugin.Sdk        ← インターフェースのみ。MIT
 plugins/                                ← 顧客・パートナーが配置
   ├── Uaether.Drivers.CcLink.dll        ← 製品に同梱しない
