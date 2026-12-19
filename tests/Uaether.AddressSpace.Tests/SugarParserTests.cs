@@ -101,4 +101,24 @@ public sealed class SugarParserTests
         Assert.Equal(first, second);
         Assert.Equal(NodeIdRanges.UserFirst, first.NumericId);
     }
+
+    [Fact]
+    public void Normalize_PreservesDisplayTextAndLocale()
+    {
+        var xml = """
+            <uaether:AddressSpace xmlns:uaether="urn:uaether:extensions" SchemaVersion="1.0">
+              <uaether:Nodes>
+                <uaether:Node BrowseName="1:V" NodeClass="Variable" DataType="Double"
+                              DisplayName="Temperature" Description="Room sensor" />
+              </uaether:Nodes>
+            </uaether:AddressSpace>
+            """;
+
+        var entry = SugarNormalizer.Normalize(new SugarParser().Parse(xml), new NodeIdMap()).Nodes.Single();
+
+        Assert.Equal("Temperature", entry.DisplayName.Text);
+        Assert.Equal("en-US", entry.DisplayName.Locale);
+        Assert.Equal("Room sensor", entry.Description.Text);
+        Assert.Equal("en-US", entry.Description.Locale);
+    }
 }

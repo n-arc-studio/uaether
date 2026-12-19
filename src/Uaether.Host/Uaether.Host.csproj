@@ -27,4 +27,8 @@
     <ProjectReference Include="..\Uaether.Drivers.Modbus\Uaether.Drivers.Modbus.csproj" />
     <ProjectReference Include="..\Uaether.Drivers.Virtual\Uaether.Drivers.Virtual.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\schemas\uaether-sugar.xsd" Link="schemas\uaether-sugar.xsd" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

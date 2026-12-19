@@ -59,8 +59,8 @@ public sealed class SugarNormalizer
         {
             NodeId = nodeId,
             BrowseName = browseName,
-            DisplayName = new LocalizedText("en-US", node.DisplayName ?? node.BrowseName),
-            Description = new LocalizedText("en-US", node.Description ?? string.Empty),
+            DisplayName = new LocalizedText(node.DisplayName ?? node.BrowseName, "en-US"),
+            Description = new LocalizedText(node.Description ?? string.Empty, "en-US"),
             NodeClass = ParseNodeClass(node.NodeClass),
             ParentNodeId = ParseOptionalNodeId(node.ParentNodeId),
             DataType = node.DataType,
