@@ -31,15 +31,29 @@
 | 有償 SDK（メーカー製） | 再配布不可・ロイヤルティ・ベンダーロックイン |
 | 仕様非公開プロトコル | 実装自体がメーカー許諾を要する |
 | Dual-licensed で「商用のみ有償」の一方を選択したもの | 実質有償と同義 |
+| BSL / SSPL / FairSource / Commons Clause | 非 OSI。自社が BUSL を使う以上、同梱すると帰属関係が混乱する |
 
 ## uaether 本体のライセンス
 
+**uaether 本体は Business Source License 1.1（BUSL-1.1）。** 各バージョンは Change Date
+（最初の一般配布日から 4 周年）経過後に Apache 2.0 へ切り替わる。
+非生産環境での使用・改変・フォーク・無償再配布は自由、
+**本番環境での稼働・第三者への提供はライセンス契約を要し、
+uaether 本体・派生品の有償販売は契約でも原則認めない。**
+契約手続は `docs/LICENSING.md`、本文は `LICENSE`。
+
 | 配布物 | ライセンス |
 |---|---|
-| `uaether-core`（サーバー） | **Apache 2.0**（`LICENSE` 参照） |
+| `uaether-core`（サーバー） | **BUSL-1.1**（`LICENSE` 参照。Change Date 後は **Apache 2.0**） |
 | `Uaether.Drivers.Plugin.Sdk` | **MIT** |
-| Godot クライアント（自社コード） | **Apache 2.0** + Godot ランタイム MIT |
+| Godot クライアント（自社コード） | **BUSL-1.1** + Godot ランタイム MIT |
 | ドキュメント・スキーマ | **CC BY 4.0** |
+| Apache 2.0 テキスト（Change License 用） | `LICENSE-APACHE-2.0` |
+
+> **注意:** 「フリーに配布可能」という大原則は **uaether 同梱のサードパーティ依存**に対する
+> 制約であり、uaether 本体の配布条件（BUSL-1.1）とは別問題である。
+> 本体を BUSL にしたことで、依存側に BSL / SSPL / FairSource 等の
+> ソース公開型だが非 OSI ライセンスを導入する口は**さらに狭まる**（上記禁止一覧）。
 
 ## 既確認の重要依存（バージョン下限を固定する）
 
@@ -72,4 +86,5 @@
 ## 派生・フォーク
 
 uaether をフォークして配布する場合の条件は `docs/FORKS.md` を参照すること。
-Apache 2.0 の条件（著作権表示の保持、変更点の明記、NOTICE の同梱）を満たす限り自由である。
+BUSL-1.1 の条件（ライセンス表示の conspicuous display、派生品も本ライセンスに従う、
+生産環境での使用には契約が必要）を満たす限り自由である。

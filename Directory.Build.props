@@ -21,7 +21,9 @@
     <Company>uaether</Company>
     <Product>uaether</Product>
     <Version>0.1.0</Version>
-    <LicenseUrl>https://www.apache.org/licenses/LICENSE-2.0</LicenseUrl>
+    <!-- BUSL-1.1（Change Date 経過後は Apache 2.0）。→ LICENSE / docs/LICENSING.md -->
+    <LicenseUrl>https://github.com/n-arc-studio/uaether/blob/main/LICENSE</LicenseUrl>
+    <RepositoryUrl>https://github.com/n-arc-studio/uaether.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
 
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

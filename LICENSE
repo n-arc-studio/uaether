@@ -1,202 +1,162 @@
+# uaether ライセンス
 
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
+uaether のソースコードは **Business Source License 1.1（BUSL-1.1）** で提供します。
+要約は次の通りです。**法的に拘束力があるのは下の「Business Source License 1.1」本文です。**
 
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+| 用途 | 可否 |
+|---|---|
+| 閲覧・学習・研究・評価・PoC・開発／テスト環境での使用 | **自由（無償）** |
+| 個人が私的・趣味の範囲で使うこと | **自由（無償）** |
+| 改変、フォーク、派生品の作成 | **自由（無償）** |
+| 非生産環境での**無償**再配布（ライセンス表示の保持が条件） | **自由（無償）** |
+| **本番環境での稼働（正式運用）** | **要ライセンス契約** |
+| 顧客・第三者への納品、製品への組み込み | **要ライセンス契約** |
+| uaether を使った導入支援・教育・サポートなどの**役務**（uaether 自体に値を付けない） | **販売に該当しない** |
+| **uaether およびその改変品・派生品を有償で販売すること** | **禁止（契約でも原則認めない）** |
 
-   1. Definitions.
+「正式に運用する」場合の手続は **[docs/LICENSING.md](docs/LICENSING.md)** を参照してください。
+uaether を業務として本番運用する個人・団体は、**所属法人（Another Ware Co., Ltd.）を経由して**
+権利処理を行う必要があります。
 
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
+**フォークして改変すること自体は自由ですが、uaether およびその改変品・派生品を「それ自体に値をつけて」配布・販売することはできません。**
+有償で提供できるのは導入作業・教育・サポート等の付随役務に限ります。
+詳細は下の「付記：販売の禁止」を参照してください。
 
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
+---
 
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
+## Business Source License 1.1
 
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
+**Licensor:** n-arc studio / Another Ware Co., Ltd.
 
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
+**Licensed Work:** uaether — OPC UA デバイスサーバーおよび 3D デジタルツイン基盤。
+本ライセンスは本リポジトリに含まれる uaether のすべてのバージョンに適用します。
 
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
+**Additional Use Grant:**
+次の用途に限り、生産環境以外での使用に加えて生産環境での使用も認めます。
 
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
+1. 個人が私的・趣味の目的で、第三者に提供しない範囲で使用すること。
+2. 学習、研究、評価、概念実証（PoC）、開発環境、テスト環境、デモ環境での使用。
+   ただし当該環境が実設備・実プロセスの制御または実運用データの配信に
+   用いられている場合は生産環境とみなす。
+3. Another Ware Co., Ltd.（n-arc studio）の従業員および業務委託先による、
+   同社の業務としての使用。
 
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
+上記 1〜3 に該当しない生産環境での使用、および第三者への提供・再配布は、
+Licensor またはその関連会社・承認済み再販業者との商業ライセンス契約を要します。
 
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
+**Change Date:** 各バージョンについて、そのバージョンの最初の一般配布日から 4 周年。
+2026 年 12 月 31 日以前に配布されたバージョンの Change Date は **2030-12-31（UTC）** とする。
 
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
+**Change License:** Apache License 2.0（本文は [`LICENSE-APACHE-2.0`](LICENSE-APACHE-2.0) に同梱）
 
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
+---
 
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
+License text copyright © 2017 MariaDB Corporation Ab, All Rights Reserved.
+"Business Source License" is a trademark of MariaDB Corporation Ab.
 
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
+## Terms
 
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
+The Licensor hereby grants you the right to copy, modify, create derivative
+works, redistribute, and make non-production use of the Licensed Work. The
+Licensor may make an Additional Use Grant, above, permitting limited
+production use.
 
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
+Effective on the Change Date, or the fourth anniversary of the first publicly
+available distribution of a specific version of the Licensed Work under this
+License, whichever comes first, the Licensor hereby grants you rights under
+the terms of the Change License, and the rights granted in the paragraph
+above terminate.
 
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
+If your use of the Licensed Work does not comply with the requirements
+currently in effect as described in this License, you must purchase a
+commercial license from the Licensor, its affiliated entities, or authorized
+resellers, or you must refrain from using the Licensed Work.
 
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
+All copies of the original and modified Licensed Work, and derivative works
+of the Licensed Work, are subject to this License. This License applies
+separately for each version of the Licensed Work and the Change Date may vary
+for each version of the Licensed Work released by Licensor.
 
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
+You must conspicuously display this License on each original or modified copy
+of the Licensed Work. If you receive the Licensed Work in original or
+modified form from a third party, the terms and conditions set forth in this
+License apply to your use of that work.
 
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
+Any use of the Licensed Work in violation of this License will automatically
+terminate your rights under this License for the current and all other
+versions of the Licensed Work.
 
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
+This License does not grant you any right in any trademark or logo of
+Licensor or its affiliates (provided that you may use a trademark or logo of
+Licensor as expressly required by this License).
 
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
+TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSED WORK IS PROVIDED ON
+AN "AS IS" BASIS. LICENSOR HEREBY DISCLAIMS ALL WARRANTIES AND CONDITIONS,
+EXPRESS OR IMPLIED, INCLUDING (WITHOUT LIMITATION) WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, AND
+TITLE.
 
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
+---
 
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
+## 付記：販売の禁止（Licensor が配布条件として課す追加条項）
 
-   END OF TERMS AND CONDITIONS
+uaether の**改変、フォーク、派生品の作成、および無償の再配布は自由**である。
+しかし uaether およびその改変品・派生品を**「それ自体に値をつけて」配布・販売してはならない。**
+これは Licensor が本ワークの配布に付す条件であり、本リポジトリから取得したすべてのコピーに適用される。
 
-   APPENDIX: How to apply the Apache License to your work.
+### 禁止となる例
 
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
+- uaether、または uaether を基に改変したサーバー／クライアントを「自社製品」として有償で販売する
+- uaether を同梱したアプライアンス・パッケージを、uaether の分を含む価格で販売する
+- uaether のホスティングを「uaether ○○ Cloud」のように本体そのものを商品として有償提供する
+- フォーク品を有償で配布する（名称を変えても、実体が uaether の派生品であれば禁止）
 
-   Copyright [yyyy] [name of copyright owner]
+### 有償で提供できるもの
 
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
+次の付随的な役務・独自資産は、uaether の販売には該当しないため有償で提供できる。
 
-       http://www.apache.org/licenses/LICENSE-2.0
+- 導入・設置・設定・移行作業、システムインテグレーション
+- 教育・トレーニング・コンサルティング
+- サポート・保守・SLA・障害対応
+- uaether 上で構築する独自の情報モデル、設備シナリオ、3D アセット、設定一式
+- `Uaether.Drivers.Plugin.Sdk`（**MIT**）で作る独自のドライバ・追加モジュール。
+  これらは uaether の派生品ではないため、クローズソース・有償で配布してよい
+- uaether を使った運用代行・データ提供などの役務
 
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
+**判断基準:** 顧客が支払う対価が「uaether そのもの」に対して発生するなら禁止、
+「役務・独自の資産・追加モジュール」に対して発生するなら可。
+
+### 契約でも原則認めない理由
+
+本番運用（生産環境での使用）はライセンス契約により許諾するが、
+**uaether 本体・派生品の再販売権は契約の対象外**とする。
+Licensor は再販売を認める場合、個別に書面で行う。口頭・黙示の許諾は行わない。
+
+### Change Date 経過後
+
+Change Date を過ぎたバージョンは Apache License 2.0 に切り替わるため、
+**そのバージョンの販売制限は消滅する。** Change Date は上記のとおり各バージョンの
+初回一般配布日から 4 周年である。この経路により、長期的には市場での再販売が可能になる。
+
+### BUSL-1.1 との関係
+
+BUSL-1.1 の Covenants of Licensor は Additional Use Grant により追加の制限を課すことを
+許さないため、本条項は Additional Use Grant の中には置かず、Licensor が配布に付す
+独立の条件として記載している。BUSL-1.1 の本文（上記）は変更していない。
+
+---
+
+## 付記（日本語による補足。BUSL-1.1 の条件を変更するものではない）
+
+- **Change License に Apache License 2.0 を選んだ理由:** BUSL-1.1 の Covenants of Licensor は
+  GPL-2.0 以降、またはそれと互換のあるライセンスを指定することを要求する。
+  Apache License 2.0 は GPL-3.0 と互換であるためこの条件を満たす。
+  Change Date 経過後は、uaether は Apache License 2.0 の下で自由に使用・再配布できる。
+- **サードパーティ依存のライセンスは本ライセンスの影響を受けない。**
+  同梱する依存（MIT / Apache 2.0 / MPL 2.0 / LGPL / SIL OFL 等）は各自のライセンスに従う。
+  一覧は [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
+- **ドキュメント・スキーマ**（`docs/`、`schemas/`）は **CC BY 4.0** で提供する。
+  情報モデルの普及を目的として、この限りは自由に複製・改変・再配布できる。
+- **`Uaether.Drivers.Plugin.Sdk` は MIT** の予定。外部ドライバ実装の障壁を最小化するため。
+- **商標:** uaether の名称とロゴの商標権は Licensor に帰属する。
+  本ライセンスは商標使用権を付与しない。
