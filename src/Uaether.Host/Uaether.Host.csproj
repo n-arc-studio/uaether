@@ -9,6 +9,17 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="9.0.23" />
+    <PackageReference Include="Grpc.AspNetCore" Version="2.85.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.23" />
+    <PackageReference Include="Serilog.Extensions.Hosting" Version="9.0.0" />
+    <PackageReference Include="Serilog.Settings.Configuration" Version="9.0.0" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
+  </ItemGroup>
+
+  <!-- api.proto → gRPC スタブ生成（→ docs/DESIGN.md §5.3） -->
+  <ItemGroup>
+    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="All" />
+    <Protobuf Include="..\..\uaether\api.proto" ProtoRoot="..\..\uaether" GrpcServices="Server" Access="Public" />
   </ItemGroup>
 
   <ItemGroup>

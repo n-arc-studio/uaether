@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Uaether.Core\Uaether.Core.csproj" />
+    <ProjectReference Include="..\Uaether.Transforms\Uaether.Transforms.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

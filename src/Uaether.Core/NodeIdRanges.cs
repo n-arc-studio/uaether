@@ -9,6 +9,9 @@ public static class NodeIdRanges
     /// <summary>UA 標準ノード（ns=0）。読み取り専用。</summary>
     public const uint StandardNamespaceIndex = 0;
 
+    /// <summary>UA 標準名前空間 URI（ns=0）。</summary>
+    public const string StandardNamespaceUri = "http://opcfoundation.org/UA/";
+
     /// <summary>uaether 主名前空間（ns=1）。</summary>
     public const uint PrimaryNamespaceIndex = 1;
 

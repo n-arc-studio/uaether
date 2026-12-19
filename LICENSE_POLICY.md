@@ -41,6 +41,13 @@
 | Godot クライアント（自社コード） | **Apache 2.0** + Godot ランタイム MIT |
 | ドキュメント・スキーマ | **CC BY 4.0** |
 
+## 既確認の重要依存（バージョン下限を固定する）
+
+| 依存 | ライセンス | 注意 |
+|---|---|---|
+| `OPCFoundation.NetStandard.Opc.Ua.*` | **MIT**（"OPC Foundation MIT License 1.00"） | **1.5.x 以上を下限とする。** 1.4.x 系は同梱文書が *OPC REDISTRIBUTABLES Agreement of Use v1.3* であり、本ポリシーの許容一覧にない。**1.4.x へのダウングレードを禁止する** |
+| `NModbus` | **MIT** | nuspec が `<license type="file">` のため SPDX 識別子を持たない。`check-licenses.ps1` がキャッシュ内の実文書から解決する |
+
 ## 運用ルール
 
 1. **依存追加は PR でライセンス申告を必須とする**。PR 本文に「ライブラリ名 / バージョン / ライセンス / 同梱形式」を記載する

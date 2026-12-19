@@ -30,6 +30,71 @@ $Forbidden = @(
     "SSPL", "BSL-1.0", "BUSL", "FairSource", "Commons-Clause"
 )
 
+# nuspec が `<license type="file">` のパッケージは LicenseType にファイル名が入るだけなので、
+# NuGet キャッシュの実ライセンス文書を読んで SPDX 識別子に解決する。
+function Resolve-FileLicense {
+    param([string]$PackageName, [string]$PackageVersion)
+
+    # Windows: %USERPROFILE%\.nuget\packages / Linux・macOS: $HOME/.nuget/packages
+    $home2 = if ($IsWindows -or $env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
+    $pkgRoot = [System.IO.Path]::Combine($home2, ".nuget", "packages")
+    if (-not (Test-Path $pkgRoot)) { return $null }
+
+    $idDir = Join-Path $pkgRoot $PackageName.ToLowerInvariant()
+    if (-not (Test-Path $idDir)) { return $null }
+
+    $verDir = Get-ChildItem $idDir -Directory |
+        Where-Object { $_.Name -eq $PackageVersion.ToLowerInvariant() } |
+        Select-Object -First 1
+    if (-not $verDir) { return $null }
+
+    $nuspec = Get-ChildItem $verDir.FullName -Filter *.nuspec | Select-Object -First 1
+    if (-not $nuspec) { return $null }
+
+    $xml = [xml](Get-Content $nuspec.FullName -Raw)
+    $ns = New-Object Xml.XmlNamespaceManager $xml.NameTable
+    $ns.AddNamespace("p", "http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd")
+    $licNode = $xml.SelectSingleNode("//p:metadata/p:license", $ns)
+    if (-not $licNode) { return $null }
+
+    $type = $licNode.GetAttribute("type")
+    if ($type -eq "expression") { return $licNode.InnerText.Trim() }
+    if ($type -ne "file") { return $null }
+
+    # `<license type="file">path/LICENSE.txt</license>` のように要素内容がパス
+    $rel = $licNode.InnerText
+    if ([string]::IsNullOrWhiteSpace($rel)) { $rel = $licNode.GetAttribute("file") }
+    if ([string]::IsNullOrWhiteSpace($rel)) { return $null }
+    $rel = $rel.Trim()
+
+    $licFile = [System.IO.Path]::Combine($verDir.FullName, ($rel -split '/'))
+    if (-not (Test-Path $licFile)) { return $null }
+
+    $text = Get-Content $licFile -Raw
+
+    # LGPL は GPL の本文を附属文書として含むため、必ず GPL より先に判定する
+    if ($text -match "GNU LESSER GENERAL PUBLIC LICENSE") {
+        if ($text -match "version\s*2\.1") { return "LGPL-2.1" }
+        return "LGPL-3.0"
+    }
+    if ($text -match "GNU AFFERO GENERAL PUBLIC LICENSE") { return "AGPL-3.0" }
+    if ($text -match "GNU GENERAL PUBLIC LICENSE") {
+        if ($text -match "version\s*3") { return "GPL-3.0" }
+        return "GPL-2.0"
+    }
+    if ($text -match "Mozilla Public License") { return "MPL-2.0" }
+    if ($text -match "Apache License[\s\S]*Version 2\.0") { return "Apache-2.0" }
+    # OPC Foundation MIT 等は改行・空白で区切られるため \s+ にする
+    if ($text -match "Permission is hereby granted,\s*free of charge") { return "MIT" }
+    if ($text -match "ISC License") { return "ISC" }
+    if ($text -match "Redistribution and use in source and binary forms") {
+        if ($text -match "Neither the name") { return "BSD-3-Clause" }
+        return "BSD-2-Clause"
+    }
+    if ($text -match "UNLICENSE" -or $text -match "CC0-1\.0") { return "Public Domain" }
+    return $null
+}
+
 New-Item -ItemType Directory -Path (Split-Path $Output -Parent) -Force | Out-Null
 
 Write-Host "Resolving package licenses ..."
@@ -49,6 +114,12 @@ foreach ($pkg in $packages) {
     $name = $pkg.PackageName
     $lic = [string]$pkg.LicenseType
     if ([string]::IsNullOrWhiteSpace($lic)) { $lic = [string]$pkg.LicenseUrl }
+
+    # "LICENSE.txt" のようなファイル名しか返らない場合は実文書から解決する
+    if ($lic -notmatch '[A-Za-z]{3}' -or $lic -like "*.txt" -or $lic -like "*.md") {
+        $resolved = Resolve-FileLicense -PackageName $name -PackageVersion ([string]$pkg.PackageVersion)
+        if ($resolved) { $lic = $resolved }
+    }
 
     $forbiddenHit = $null
     foreach ($f in $Forbidden) {
