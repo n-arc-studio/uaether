@@ -5,12 +5,13 @@ description: "DESIGN.md の記載内容と既存 GitHub Issue を突合し、未
 
 # uaether Issue 棚卸し手順
 
-`docs/DESIGN.md` に書かれているが既存 Issue に表れていない作業を洗い出し、Phase ごとに分割して GitHub Issues に起票し、`docs/PROGRESS.md` の対応表を更新する。
+`docs/DESIGN.md` に書かれているが既存 Issue に表れていない作業を洗い出し、Phase ごとに分割して
+GitHub Issues に起票し、`docs/PROGRESS.md` の対応表を更新する。
 
 ## 前提
 
-- リポジトリ: `n-arc-studio/uaether`(ブランチ `main`)
-- `gh` CLI がログイン済みであること(`gh auth status` で確認)
+- リポジトリ: `n-arc-studio/uaether`（ブランチ `main`）
+- `gh` CLI がログイン済みであること（`gh auth status` で確認）
 
 ## 手順
 
@@ -22,16 +23,15 @@ gh issue list --repo n-arc-studio/uaether --state all --limit 100 --json number,
 
 ### 2. DESIGN.md のギャップ抽出
 
-- `docs/DESIGN.md` の見出し一覧を取得する(§15 以降のロードマップが主対象)
-
 ```powershell
 Select-String -Path docs/DESIGN.md -Pattern '^#{1,3} ' | ForEach-Object { "$($_.LineNumber): $($_.Line)" }
 ```
 
-- 見出しごとに「Phase 1〜10 のロードマップ」「§15 の完了条件」「設計に明記された機能」を既存 Issue タイトルと突き合わせ、未カバーの作業を列挙する
-- 1 Issue = 1 作業に分割する(大きすぎるものは Phase 単位で切る)
+- 見出しごとに「Phase 1〜10 のロードマップ」「§15 の完了条件」「設計に明記された機能」を
+  既存 Issue タイトルと突き合わせ、未カバーの作業を列挙する
+- 1 Issue = 1 作業に分割する（大きすぎるものは Phase 単位で切る）
 
-### 3. ラベルの確保(冪等)
+### 3. ラベルの確保（冪等）
 
 ```powershell
 gh label create "uaether:ua-server" --color 5319e7 --force
@@ -48,7 +48,7 @@ gh label create "priority:low" --color cccccc --force
 
 ### 4. Issue の一括作成
 
-`scripts/create-issues.ps1` を使う。定義ファイル(JSON)を用意して実行する。
+`scripts/create-issues.ps1` に JSON 定義ファイルを渡して実行する。
 
 ```powershell
 pwsh -File .github/skills/uaether-issue-audit/scripts/create-issues.ps1 -DefinitionsFile $env:TEMP\uaether-issues.json
@@ -79,17 +79,11 @@ git commit -m "docs: DESIGN.md 棚卸しで Issue #NN-#MM を起票し対応表�
 git push origin main
 ```
 
-## 注意点(過去にハマった点)
+## 落とし穴
 
-- **GitHub の Issue 作成ツール(MCP 等)は対話フォームが出て停止する。バッチ起票には必ず `gh issue create --body-file` を使う。**
-- 本文は一時ファイルに UTF-8 で書き出し `--body-file` で渡す(インライン `--body` は日本語・改行で壊れやすい)
-- `gh label create` は `--force` で冪等に実行できる
-- markdownlint 制約(docs 配下に適用):
-  - MD034: 裸の URL は `[url](url)` にする
-  - MD004: リストの記号は `-`(`+` 不可)
-  - MD060: 表の区切りは `| --- |`(スペース必須)
+起票作業で実際にハマった点（ツール選択、本文のエンコーディング、分割粒度、markdownlint）は
+[references/gotchas.md](references/gotchas.md) にまとめた。**バッチ起票を始める前に読む。**
 
-## 起票済み(参考)
+## 関連スキル
 
-- #1〜#17: 初回棚卸し
-- #18〜#40: DESIGN.md §15 Phase 1〜10 のギャップ(2026-12 時点)
+- 開発・ビルド・検証手順: [uaether-dev](../uaether-dev/SKILL.md)
