@@ -18,6 +18,19 @@
   （1 行一致の正規表現だと落ちる）
 - Linux（CI）対応: NuGet キャッシュは `$env:USERPROFILE` がないので **`$env:HOME` にフォールバック**
 - Windows/Linux 両対応でパスは `Path.Combine(dir, (rel -split '/'))` で組む（`/` 区切り前提）
+- **csproj のコメントが不正 UTF-8（U+FFFD 等）だと CI の license ジョブだけが落ちる。**
+  `dotnet project-licenses` は `XDocument.Load` で csproj を読むため、
+  `Invalid character in the given encoding` で例外になり `artifacts/licenses.json` が生成されない。
+  MSBuild は許容するので build/test は緑になり、CI の license ジョブだけが赤くなる（#20 で発生）。
+  疑ったら次で確認する:
+  ```powershell
+  Get-ChildItem -Recurse -Include *.csproj,*.props,*.slnx | ForEach-Object {
+    try { [void][System.Xml.Linq.XDocument]::Load($_.FullName) }
+    catch { "FAIL $($_.FullName) :: $($_.Exception.Message)" } }
+  ```
+- **`artifacts/licenses.json` は必ず事前に削除する。** 前回成功時のファイルが残っていると、
+  ツールが失敗しても `Test-Path` が真になりローカルで「合格」と誤判定する（CI だけ失敗する原因になる）。
+  `check-licenses.ps1` は `Remove-Item` してから実行し、ツール出力を `Out-Null` せず出すようにした。
 
 ## GitHub Actions の license ジョブ
 
