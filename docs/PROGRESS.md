@@ -32,9 +32,13 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 
 ## 次に取り組む順
 
-1. **D4 の残課題** ObjectType / VariableType 等の公開と NodeIdMap 永続化（Method は方式 A + ICallableDriver 完了）
-2. **D8 の残課題** ノード追加（Add）UI と Undo/Redo（Remove / Move / Modify は ApplyEdit 実装済み）
-3. **B** DESIGN.md / THIRD-PARTY-NOTICES への判断・依存の反映
-4. **D6** appsettings スキーマ
-5. **C** NodeSet2 公式 XSD 検証テスト
-6. **D7** 統合テスト（Phase 1 出口条件）
+残課題は GitHub Issues（n-arc-studio/uaether #1〜#17）に起票済み。
+ラベルは領域別（`uaether:ua-server` / `web-ui` / `grpc` / `test` / `config` / `docs` / `security`）
+と優先度（`priority:high` / `medium` / `low`）。
+
+1. **D4 の残課題** ObjectType / VariableType 等の公開（#1）と NodeIdMap 永続化（#5）
+2. **D8 の残課題** ノード追加（Add）UI と Undo/Redo（#6）
+3. **B** DESIGN.md / THIRD-PARTY-NOTICES への判断・依存の反映（#17）
+4. **D6** appsettings スキーマ（#12）
+5. **C** NodeSet2 公式 XSD 検証テスト（#13）
+6. **D7** 統合テスト（Phase 1 出口条件）（#14）
