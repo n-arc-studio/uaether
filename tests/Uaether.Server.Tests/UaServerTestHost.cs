@@ -24,8 +24,10 @@ internal sealed class UaServerTestHost : IAsyncDisposable
         IDriver driver,
         string protocol,
         TimeSpan? defaultSamplingInterval = null,
-        int? maxNotificationQueueSize = null)
+        int? maxNotificationQueueSize = null,
+        bool useSecurity = false)
     {
+        UseSecurity = useSecurity;
         Port = FreePort();
         EndpointUrl = $"opc.tcp://localhost:{Port}/uaether";
         _pkiRoot = Path.Combine(Path.GetTempPath(), "uaether-tests", $"pki-{Guid.NewGuid():N}");
@@ -42,6 +44,7 @@ internal sealed class UaServerTestHost : IAsyncDisposable
             ApplicationUri = $"urn:uaether:test:{Guid.NewGuid():N}",
             BaseAddresses = [EndpointUrl],
             EnableUnsecurePolicyNone = true,
+            EnableSignAndEncryptPolicies = useSecurity,
             AutoAcceptUntrustedCertificates = true,
             PkiRootPath = _pkiRoot,
             DefaultSamplingInterval = defaultSamplingInterval ?? TimeSpan.FromMilliseconds(250),
@@ -55,6 +58,9 @@ internal sealed class UaServerTestHost : IAsyncDisposable
             NullLogger.Instance);
         _serverHost = new UaetherServerHost(options, nodeManagerFactory, NullLogger.Instance);
     }
+
+    /// <summary>SignAndEncrypt で接続するか。</summary>
+    internal bool UseSecurity { get; }
 
     /// <summary>確保されたポート。</summary>
     internal int Port { get; }
@@ -117,7 +123,7 @@ internal sealed class UaServerTestHost : IAsyncDisposable
     internal async Task<Session> CreateSessionAsync(string sessionName)
     {
         var configuration = await CreateClientConfigurationAsync().ConfigureAwait(false);
-        var endpoint = CoreClientUtils.SelectEndpoint(configuration, EndpointUrl, false, 10_000);
+        var endpoint = CoreClientUtils.SelectEndpoint(configuration, EndpointUrl, UseSecurity, 10_000);
         var configuredEndpoint = new ConfiguredEndpoint(null, endpoint, EndpointConfiguration.Create(configuration));
         return await Session.Create(
             configuration,

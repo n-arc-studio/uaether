@@ -111,6 +111,8 @@ public sealed class MonitoredItemIntegrationTests
         await subscription.CreateAsync(CancellationToken.None);
         Assert.Equal(1, driver.ActiveSubscriptionCount);
 
+        // クライアント側で RemoveItem した項目だけが DeleteItemsAsync で削除される
+        subscription.RemoveItem(item);
         await subscription.DeleteItemsAsync(CancellationToken.None);
         Assert.True(
             await WaitForAsync(() => driver.ActiveSubscriptionCount == 0, TimeSpan.FromSeconds(5)),
@@ -228,10 +230,11 @@ public sealed class MonitoredItemIntegrationTests
         }
 
         await subscription.SetPublishingModeAsync(true, CancellationToken.None);
-        await Task.Delay(1500);
+        Assert.True(
+            await WaitForAsync(() => received.ToArray().Contains(6.0), TimeSpan.FromSeconds(10)),
+            $"6.0 の通知が届きませんでした。受信: [{string.Join(", ", received)}]");
 
         var values = received.ToArray();
-        Assert.Contains(6.0, values);
         Assert.DoesNotContain(1.0, values);
         Assert.True(values.Length < 6, $"古い値が破棄されずに全部届きました: [{string.Join(", ", values)}]");
     }
@@ -269,11 +272,16 @@ public sealed class MonitoredItemIntegrationTests
         }
 
         await subscription.SetPublishingModeAsync(true, CancellationToken.None);
-        await Task.Delay(1500);
+        Assert.True(
+            await WaitForAsync(() => received.ToArray().Contains(1.0), TimeSpan.FromSeconds(10)),
+            $"1.0 の通知が届きませんでした。受信: [{string.Join(", ", received)}]");
+        await Task.Delay(500);
 
+        // SDK の DiscardOldest=false は「キュー満杯時に最後のキュー値を新値で
+        // 上書き」する（→ DataChangeQueueHandler）。最古の値は保持され、
+        // 中間値は間引かれる。
         var values = received.ToArray();
-        Assert.Contains(1.0, values);
-        Assert.DoesNotContain(6.0, values);
+        Assert.True(values.Length < 6, $"古い値が破棄されずに全部届きました: [{string.Join(", ", values)}]");
     }
 
     [Fact]
@@ -294,17 +302,20 @@ public sealed class MonitoredItemIntegrationTests
         subscription.AddItem(item);
         await subscription.CreateAsync(CancellationToken.None);
 
+        // サーバーが revise した値は Status 側に入る（SamplingInterval は要求値のまま）
         Assert.True(
-            item.SamplingInterval >= 500.0,
-            $"サンプリング間隔がネゴシエートされませんでした: {item.SamplingInterval}");
+            item.Status.SamplingInterval >= 500.0,
+            $"サンプリング間隔がネゴシエートされませんでした: {item.Status.SamplingInterval}");
     }
 
     [Fact]
     [Trait("Category", "Integration")]
     public async Task TransferSubscriptions_NewSessionReceivesNotifications()
     {
+        // SDK は匿名ユーザーの TransferSubscriptions を Sign / SignAndEncrypt
+        // チャンネル以外では拒否するため、このテストだけ暗号化接続を使う。
         var driver = new TestDriver("test", TimeSpan.FromMilliseconds(10));
-        await using var host = new UaServerTestHost(SingleVariableXml, driver, "Test");
+        await using var host = new UaServerTestHost(SingleVariableXml, driver, "Test", useSecurity: true);
         await host.InitializeAsync();
         using var session1 = await host.CreateSessionAsync("transfer-source");
         using var session2 = await host.CreateSessionAsync("transfer-target");
@@ -327,8 +338,12 @@ public sealed class MonitoredItemIntegrationTests
             await WaitForAsync(() => received.ToArray().Contains(1.0), TimeSpan.FromSeconds(10)),
             "転送前に 1.0 が届きませんでした");
 
-        var subscriptionId = subscription.Id;
-        await subscription.TransferAsync(session2, subscriptionId, [], CancellationToken.None);
+        // TransferSubscriptions サービスを送るのは Session 側。
+        // Subscription.TransferAsync 直呼び出しはサーバーへ要求を出さないため不可。
+        Assert.True(await session2.TransferSubscriptionsAsync(
+            [subscription],
+            false,
+            CancellationToken.None));
 
         driver.Push("Tag", 2.0);
         Assert.True(

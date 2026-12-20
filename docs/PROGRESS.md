@@ -26,8 +26,9 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 
 - TFM: net10.0（LTS）へ更新済み（`Directory.Build.props` 一元化 / CI `10.0.x`）
 - ビルド: `dotnet build uaether.slnx` 警告 0・エラー 0
-- テスト: 72 件成功（Drivers 47 / AddressSpace 20 / Transforms 5）。Server.Tests は 17 合格・8 失敗だが、
-  失敗は `MonitoredItemIntegrationTests` の既存不安定分（net9.0 の同一コミットでも同じ 8 件が失敗することを確認済み）
+- テスト: 97 件成功（Drivers 47 / AddressSpace 20 / Server 25 / Transforms 5）。
+  Server.Tests の 25 件には `MonitoredItemIntegrationTests` 8 件（`Trait("Category","Integration")`、約 60 秒）を含む。
+  Subscription / MonitoredItem（#20）の subscribe・Deadband・Queue・Sampling 交渉・Delete・Transfer がすべて green
 - ライセンス: `pwsh build/check-licenses.ps1` 29 依存で合格
 - GUI: `dotnet run --project src/Uaether.Host` → `http://localhost:5000` で
   ダッシュボード（ライブ値・メソッド実行）・デバイス接続切替・アドレス空間 XML 編集／適用を確認済み
