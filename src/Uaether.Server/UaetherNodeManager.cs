@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -22,11 +23,21 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             LogLevel.Warning,
             new EventId(1, "TransformFailed"),
             "Transform failed for node {NodeId} at stage {StageIndex} with {StatusCode}");
+    private static readonly Action<ILogger, string, string, Exception?> DriverReadFailedLog =
+        LoggerMessage.Define<string, string>(
+            LogLevel.Warning,
+            new EventId(4, "DriverReadFailed"),
+            "Driver read failed for node {NodeId}: {Message}");
+    private static readonly Action<ILogger, string, string, Exception?> MonitoredItemHookLog =
+        LoggerMessage.Define<string, string>(
+            LogLevel.Debug,
+            new EventId(5, "MonitoredItemHook"),
+            "MonitoredItem hook {Hook} for node {NodeId}");
     private readonly AddressSpaceModel _model;
     private readonly IDeviceRegistry _devices;
     private readonly ILogger _logger;
     private readonly TimeSpan _samplingInterval;
-    private readonly List<IDisposable> _subscriptions = [];
+    private readonly ConcurrentDictionary<UaNodeId, VariableBinding> _bindings = [];
 
     /// <summary>ノードマネージャーを作成する。</summary>
     /// <param name="server">OPC UA サーバー。</param>
@@ -58,12 +69,17 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     /// <summary>ドライバ購読を解除する。</summary>
     public void StopSubscriptions()
     {
-        foreach (var subscription in _subscriptions)
+        foreach (var binding in _bindings.Values)
         {
-            subscription.Dispose();
+            lock (binding.DriverSync)
+            {
+                binding.DriverSubscription?.Dispose();
+                binding.DriverSubscription = null;
+                binding.PushActive = false;
+            }
         }
 
-        _subscriptions.Clear();
+        _bindings.Clear();
     }
 
     /// <inheritdoc />
@@ -246,6 +262,8 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         variable.UserAccessLevel = variable.AccessLevel;
         variable.WriteMask = AttributeWriteMask.None;
         variable.UserWriteMask = AttributeWriteMask.None;
+        // ドライバ未割当の Variable はサーバー既定間隔。割当時はドライバの
+        // Capabilities.MinSamplingInterval との大きい方に引き上げる（→ §8.4.2）。
         variable.MinimumSamplingInterval = _samplingInterval.TotalMilliseconds;
         variable.Value = null;
         variable.StatusCode = ToSdkStatusCode(Uaether.Core.StatusCode.UncertainInitialValue);
@@ -348,17 +366,130 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         var outboundPipelines = GetPipelines(entry, TransformDirection.Outbound);
         var binding = new VariableBinding(entry, variable, registration.Driver, mapping, inboundPipelines, outboundPipelines);
         variable.Handle = binding;
-        var subscription = readableDriver.Subscribe(
-            [mapping],
-            _samplingInterval,
-            value => ApplyDriverValue(binding, value));
-        _subscriptions.Add(subscription);
+        _bindings[variable.NodeId] = binding;
+
+        // サンプリング間隔のネゴシエーション（→ §8.4.2）:
+        // 実効最小間隔はサーバー既定とドライバ宣言値の大きい方。SDK が
+        // MonitoredItem 作成時にこの値へ RevisedSamplingInterval を引き上げる。
+        variable.MinimumSamplingInterval = Math.Max(
+            _samplingInterval.TotalMilliseconds,
+            registration.Driver.Capabilities.MinSamplingInterval.TotalMilliseconds);
+        binding.PullTtl = TimeSpan.FromMilliseconds(variable.MinimumSamplingInterval);
 
         variable.AccessLevel = UaetherAccessLevelMapper.Map(
             entry.AccessLevel,
             outboundPipelines.Length > 0,
             registration.Driver is IWritableDriver);
         variable.UserAccessLevel = variable.AccessLevel;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// SDK 1.5.x は単数形の <c>CreateMonitoredItem</c> を呼ばないため、
+    /// 複数形フックで購読の有無を受け取り、ドライバ購読の開始/停止を行う。
+    /// </remarks>
+    public override void CreateMonitoredItems(
+        OperationContext context,
+        uint subscriptionId,
+        double publishingInterval,
+        TimestampsToReturn timestampsToReturn,
+        IList<MonitoredItemCreateRequest> itemsToCreate,
+        IList<ServiceResult> errors,
+        IList<MonitoringFilterResult> filterErrors,
+        IList<IMonitoredItem> monitoredItems,
+        bool createDurable,
+        MonitoredItemIdFactory monitoredItemIdFactory)
+    {
+        base.CreateMonitoredItems(
+            context,
+            subscriptionId,
+            publishingInterval,
+            timestampsToReturn,
+            itemsToCreate,
+            errors,
+            filterErrors,
+            monitoredItems,
+            createDurable,
+            monitoredItemIdFactory);
+
+        // base は out-list を埋めないため、要求側の NodeId を基準に判定する。
+        for (var i = 0; i < itemsToCreate.Count; i++)
+        {
+            var error = i < errors.Count ? errors[i] : null;
+            if (ServiceResult.IsBad(error))
+            {
+                continue;
+            }
+
+            var nodeId = itemsToCreate[i].ItemToMonitor.NodeId;
+            if (!_bindings.TryGetValue(nodeId, out var binding))
+            {
+                MonitoredItemHookLog(_logger, "Create:no-binding", nodeId.ToString(), null);
+                continue;
+            }
+
+            lock (binding.DriverSync)
+            {
+                binding.ActiveMonitoredItemCount++;
+                EnsureDriverSubscription(binding);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public override void DeleteMonitoredItems(
+        OperationContext context,
+        IList<IMonitoredItem> monitoredItems,
+        IList<bool> processedItems,
+        IList<ServiceResult> errors)
+    {
+        base.DeleteMonitoredItems(context, monitoredItems, processedItems, errors);
+
+        for (var i = 0; i < monitoredItems.Count; i++)
+        {
+            var item = monitoredItems[i];
+            if (item is null || i >= processedItems.Count || !processedItems[i])
+            {
+                continue;
+            }
+
+            if (!_bindings.TryGetValue(item.NodeId, out var binding))
+            {
+                continue;
+            }
+
+            lock (binding.DriverSync)
+            {
+                binding.ActiveMonitoredItemCount = Math.Max(0, binding.ActiveMonitoredItemCount - 1);
+                if (binding.ActiveMonitoredItemCount == 0)
+                {
+                    binding.DriverSubscription?.Dispose();
+                    binding.DriverSubscription = null;
+                    binding.PushActive = false;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// ドライバが自発購読に対応し、このノードにアクティブな MonitoredItem が
+    /// 存在する場合のみ、ドライバ購読を開始する（→ §8.4.2 「購読がない
+    /// Variable はポーリングしない」）。
+    /// </summary>
+    private void EnsureDriverSubscription(VariableBinding binding)
+    {
+        if (binding.PushActive ||
+            binding.Driver is not IReadableDriver readable ||
+            !binding.Driver.Capabilities.SupportsSubscribe)
+        {
+            return;
+        }
+
+        binding.DriverSubscription = readable.Subscribe(
+            [binding.Mapping],
+            binding.PullTtl,
+            value => ApplyDriverValue(binding, value));
+        binding.PushActive = true;
     }
 
     private ServiceResult ReadValue(
@@ -384,14 +515,65 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             return ServiceResult.Good;
         }
 
+        // ドライバ購読（push）が有効な間は購読が更新したキャッシュを返す。
+        // 無効な場合（購読開始直後・非対応ドライバ）は TTL キャッシュを使い、
+        // 期限切れのときだけドライバへ 1 回読む（→ §8.4.2 読みキャッシュ）。
+        if (TryGetCachedValue(binding, out value, out statusCode, out timestamp))
+        {
+            return ServiceResult.Good;
+        }
+
+        lock (binding.ReadSync)
+        {
+            if (TryGetCachedValue(binding, out value, out statusCode, out timestamp))
+            {
+                return ServiceResult.Good;
+            }
+
+            var readable = (IReadableDriver)binding.Driver;
+            Uaether.Core.DataValue read;
+            try
+            {
+                read = readable.ReadAsync(binding.Mapping, CancellationToken.None)
+                    .GetAwaiter()
+                    .GetResult();
+            }
+            catch (Exception exception)
+            {
+                DriverReadFailedLog(_logger, binding.Entry.NodeId.ToString(), exception.Message, exception);
+                read = Uaether.Core.DataValue.Bad(null, Uaether.Core.StatusCode.BadCommunicationError);
+            }
+
+            ApplyDriverValue(binding, read, notify: false);
+            TryGetCachedValue(binding, out value, out statusCode, out timestamp);
+            return ServiceResult.Good;
+        }
+    }
+
+    private static bool TryGetCachedValue(
+        VariableBinding binding,
+        out object value,
+        out UaStatusCode statusCode,
+        out DateTime timestamp)
+    {
         lock (binding.Sync)
         {
+            // push 中はドライバがキャッシュを更新し続けるため TTL を無視する。
+            // push 無効時（非対応ドライバ・購読前）だけ TTL で再読み込みする。
+            if (!binding.CacheValid ||
+                (!binding.PushActive && DateTimeOffset.UtcNow >= binding.CacheExpiresAt))
+            {
+                value = binding.Variable.Value!;
+                statusCode = binding.Variable.StatusCode;
+                timestamp = binding.Variable.Timestamp;
+                return false;
+            }
+
             value = binding.CurrentValue.Value!;
             statusCode = ToSdkStatusCode(binding.CurrentValue.StatusCode);
             timestamp = binding.CurrentValue.SourceTimestamp.UtcDateTime;
+            return true;
         }
-
-        return ServiceResult.Good;
     }
 
     private ServiceResult WriteValue(
@@ -434,7 +616,10 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         return ServiceResult.Good;
     }
 
-    private void ApplyDriverValue(VariableBinding binding, Uaether.Core.DataValue rawValue)
+    private void ApplyDriverValue(
+        VariableBinding binding,
+        Uaether.Core.DataValue rawValue,
+        bool notify = true)
     {
         var transformed = ApplyPipelines(
             binding.Entry,
@@ -442,10 +627,10 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             rawValue.Value,
             rawValue.StatusCode,
             rawValue.SourceTimestamp);
-        SetVariableValue(binding, transformed);
+        SetVariableValue(binding, transformed, notify);
     }
 
-    private void SetVariableValue(VariableBinding binding, Uaether.Core.DataValue value)
+    private void SetVariableValue(VariableBinding binding, Uaether.Core.DataValue value, bool notify = true)
     {
         lock (binding.Sync)
         {
@@ -459,12 +644,16 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             }
 
             binding.CurrentValue = value;
+            binding.CacheValid = true;
+            binding.CacheExpiresAt = DateTimeOffset.UtcNow + binding.PullTtl;
             binding.Variable.Value = value.Value;
             binding.Variable.StatusCode = ToSdkStatusCode(value.StatusCode);
             binding.Variable.Timestamp = value.SourceTimestamp.UtcDateTime;
         }
 
-        if (MonitoredNodes.TryGetValue(binding.Variable.NodeId, out var monitoredNode))
+        // ReadValue 内から呼ばれた場合は SDK が既にサンプリング中なので
+        // 再帰通知しない。ドライバ push 経由の更新のみ MonitoredItem に伝える。
+        if (notify && MonitoredNodes.TryGetValue(binding.Variable.NodeId, out var monitoredNode))
         {
             monitoredNode.OnMonitoredNodeChanged(SystemContext, binding.Variable, NodeStateChangeMasks.Value);
         }
@@ -632,8 +821,16 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         public readonly NodeMapping Mapping = mapping;
         public readonly CompiledTransformPipeline[] InboundPipelines = inboundPipelines;
         public readonly CompiledTransformPipeline[] OutboundPipelines = outboundPipelines;
+        public readonly object ReadSync = new();
+        public readonly object DriverSync = new();
         public object? LastUsableValue;
         public Uaether.Core.DataValue CurrentValue = new(null, Uaether.Core.StatusCode.UncertainInitialValue);
+        public TimeSpan PullTtl;
+        public bool CacheValid;
+        public DateTimeOffset CacheExpiresAt;
+        public IDisposable? DriverSubscription;
+        public bool PushActive;
+        public int ActiveMonitoredItemCount;
     }
 
     private sealed class MethodBinding(
