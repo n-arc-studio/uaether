@@ -19,7 +19,7 @@ PLC・CNC・計測器のデータを OPC UA 情報モデルとして集約し、
 
 ## アーキテクチャの概要
 
-.NET 9 のバックエンド（アドレス空間マネージャ・OPC UA サーバー・gRPC API・ドライバ抽象層）に、
+.NET 10 のバックエンド（アドレス空間マネージャ・OPC UA サーバー・gRPC API・ドライバ抽象層）に、
 Modbus TCP / 仮想設備などのドライバが接続し、Godot 4 クライアントと Blazor Web コンソールが
 gRPC / WebSocket でつながります。
 
@@ -27,7 +27,7 @@ gRPC / WebSocket でつながります。
 Godot 4 クライアント / Blazor Web コンソール
         | gRPC・WebSocket
         v
-uaether-core (.NET 9) -- ドライバ層 --> 実設備 / 仮想設備
+uaether-core (.NET 10) -- ドライバ層 --> 実設備 / 仮想設備
         +--> OPC UA サーバーとして外部 SCADA / MES に提供
 ```
 

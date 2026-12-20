@@ -13,7 +13,7 @@ description: "uaether のビルド・テスト・起動・検証手順と、過�
 | 項目 | 正 | 誤りやすい点 |
 | --- | --- | --- |
 | ソリューション | `uaether.slnx` | `.sln` ではない（.NET 9 SDK の実挙動に合わせ slnx） |
-| TFM | `net9.0`（`Directory.Build.props` で一元化） | csproj 個別に書かない |
+| TFM | `net10.0`（`Directory.Build.props` で一元化） | csproj 個別に書かない |
 | 警告 | `TreatWarningsAsErrors=true`・`AnalysisLevel=latest-recommended` | 警告 1 件でビルド失敗 |
 | グロバリゼーション | `InvariantGlobalization=false` 必須 | `true` にすると全言語・多通貨が壊れる（§12.7） |
 | テスト命名 | `Method_Condition_Result` | CA1707 はテストプロジェクトのみ無効化済み |
