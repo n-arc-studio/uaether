@@ -152,12 +152,27 @@ public sealed class SugarParser
                 (string?)s.Attribute("Label"),
                 (string?)s.Attribute("Color"),
                 (string?)s.Attribute("Animation"))).ToList()) : null,
+        Arguments = e.Element(_ns + "Arguments") is { } args
+            ? args.Elements("Argument").Select(ParseArgument).ToList()
+            : [],
         Operation = e.Element(_ns + "Operation") is { } op ? new OperationDeclaration(
             (bool?)op.Attribute("RequiresConfirmation") ?? false,
             (string?)op.Attribute("Permission"),
             (bool?)op.Attribute("RequiresSecondApproval") ?? false) : null,
         Publishes = e.Elements(_ns + "Publish").Select(ParsePublish).ToList(),
     };
+
+    private static ArgumentDeclaration ParseArgument(XElement e) => new(
+        (string)e.Attribute("Name")!,
+        (string)e.Attribute("DataType")!,
+        (string)e.Attribute("Direction")! switch
+        {
+            "Input" => ArgumentDirection.Input,
+            "Output" => ArgumentDirection.Output,
+            var other => throw new SugarParseException($"未知の Argument Direction: {other}"),
+        },
+        ParseValueRank(e),
+        (string?)e.Attribute("Description"));
 
     private static DriverMappingDeclaration ParseDriverMapping(XElement e) => new()
     {

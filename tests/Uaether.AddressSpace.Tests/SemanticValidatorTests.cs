@@ -169,6 +169,60 @@ public sealed class SemanticValidatorTests
     }
 
     [Fact]
+    public void Validate_ArgumentsOnNonMethod_ReportsError()
+    {
+        var model = new AddressSpaceModel();
+        model.AddNode(new NodeEntry
+        {
+            NodeId = new NodeId(5000),
+            BrowseName = new QualifiedName("V", 1),
+            NodeClass = NodeClass.Variable,
+            DataType = "Double",
+            Arguments = [new ArgumentDeclaration("In", "String", ArgumentDirection.Input)],
+        });
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.Equal("ARGUMENTS_ON_NON_METHOD", CodeOf(diagnostics, "ARGUMENTS_ON_NON_METHOD"));
+    }
+
+    [Fact]
+    public void Validate_MethodWithoutObjectParent_ReportsError()
+    {
+        var model = new AddressSpaceModel();
+        model.AddNode(MakeNode(new NodeId(5000), NodeClass.Variable, dataType: "Double"));
+        model.AddNode(new NodeEntry
+        {
+            NodeId = new NodeId(5100),
+            BrowseName = new QualifiedName("Start", 1),
+            NodeClass = NodeClass.Method,
+            ParentNodeId = new NodeId(5000),
+        });
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.Equal("METHOD_WITHOUT_OBJECT_PARENT", CodeOf(diagnostics, "METHOD_WITHOUT_OBJECT_PARENT"));
+    }
+
+    [Fact]
+    public void Validate_MethodWithObjectParent_HasNoError()
+    {
+        var model = new AddressSpaceModel();
+        model.AddNode(MakeNode(new NodeId(5000), NodeClass.Object));
+        model.AddNode(new NodeEntry
+        {
+            NodeId = new NodeId(5100),
+            BrowseName = new QualifiedName("Start", 1),
+            NodeClass = NodeClass.Method,
+            ParentNodeId = new NodeId(5000),
+        });
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
     public void Validate_CleanModel_HasNoErrors()
     {
         var model = new AddressSpaceModel();

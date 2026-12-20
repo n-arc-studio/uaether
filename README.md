@@ -6,7 +6,8 @@
 PLC・CNC・計測器のデータを OPC UA 情報モデルとして集約し、Godot 上の 3D オブジェクトとして
 表現・編集・操作すると同時に、外部 SCADA / MES へ OPC UA サーバーとして提供します。
 
-> **ステータス:** Phase 1 実装中（設計確定済み）。OPC UA サーバーホストと gRPC API を実装中です。
+> **ステータス:** Phase 1 実装中（設計確定済み）。OPC UA サーバーホスト・gRPC API・Web 管理コンソール
+> （Blazor）が動作し、ブラウザ上でライブ値監視・デバイス接続・アドレス空間編集を確認できます。
 > 詳細は [docs/PROGRESS.md](docs/PROGRESS.md)。
 
 ---
@@ -83,7 +84,7 @@ uaether/
 │   ├── Uaether.Drivers.Virtual/      仮想設備ドライバ
 │   ├── Uaether.Server/               OPC UA サーバーホスト
 │   ├── Uaether.Scripting/            メソッド内装スクリプト
-│   ├── Uaether.Host/              　 Worker Service（gRPC / 設定永続化）
+│   ├── Uaether.Host/             　 ASP.NET Core（Web UI / gRPC / OPC UA ホスト）
 │   └── Uaether.Cli/                  CLI
 ├── tests/                            xUnit（Method_Condition_Result 命名）
 ├── uaether/api.proto                 クライアント契約
@@ -106,6 +107,10 @@ uaether/
 dotnet restore uaether.slnx
 dotnet build uaether.slnx -c Release
 dotnet test uaether.slnx -c Release
+
+# 実行（Web UI + OPC UA サーバー）
+dotnet run --project src/Uaether.Host
+# → http://localhost:5000（Web UI） / opc.tcp://localhost:4840/uaether（OPC UA）
 ```
 
 ライセンス検査（禁止ライセンス混入でビルド失敗）:
@@ -118,8 +123,10 @@ pwsh -File build/check-licenses.ps1
 ### 検証状態（2026-12-20）
 
 - ビルド: 警告 0・エラー 0
-- テスト: 全 67 件成功（Drivers 47 / AddressSpace 15 / Transforms 5）
+- テスト: 全 85 件成功（Core / Drivers / AddressSpace / Transforms / Server）
 - ライセンス: 29 依存すべて合格
+- GUI: ダッシュボードのライブ値更新・デバイス接続切替・XML 適用後の
+  ノードツリー反映を確認（[docs/progress/D8-web-ui.md](docs/progress/D8-web-ui.md)）
 
 ## ドライバ対応状況
 

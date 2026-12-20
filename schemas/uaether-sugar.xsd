@@ -224,6 +224,7 @@
       <xs:element name="StateMachine" type="uaether:StateMachineType" minOccurs="0"/>
       <xs:element name="SceneObject" type="uaether:SceneObjectType" minOccurs="0"/>
       <xs:element name="StateMapping" type="uaether:StateMappingType" minOccurs="0"/>
+      <xs:element name="Arguments" type="uaether:ArgumentsType" minOccurs="0"/>
       <xs:element name="Operation" type="uaether:OperationType" minOccurs="0"/>
       <xs:element name="Publish" type="uaether:PublishType" minOccurs="0" maxOccurs="unbounded"/>
       <xs:any namespace="##other" processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
@@ -635,6 +636,35 @@
     <xs:attribute name="RequiresConfirmation" type="xs:boolean" default="false"/>
     <xs:attribute name="Permission" type="xs:string"/>
     <xs:attribute name="RequiresSecondApproval" type="xs:boolean" default="false"/>
+  </xs:complexType>
+
+  <!-- ============ メソッド引数（→ §8.4.11.1 Arguments） ============ -->
+
+  <xs:simpleType name="ArgumentDirection">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Input"/>
+      <xs:enumeration value="Output"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="ArgumentsType">
+    <xs:annotation>
+      <xs:documentation>
+        Method ノードの引数宣言。XSD では緩く受け、NodeClass=Method のみに
+        付与できることはセマンティック検証器で強制する（ARGUMENTS_ON_NON_METHOD）。
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="Argument" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="Name" type="xs:string" use="required"/>
+          <xs:attribute name="DataType" type="xs:string" use="required"/>
+          <xs:attribute name="Direction" type="uaether:ArgumentDirection" use="required"/>
+          <xs:attribute name="ValueRank" type="uaether:ValueRank" default="0"/>
+          <xs:attribute name="Description" type="xs:string"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
   </xs:complexType>
 
   <!-- ============ ノースバウンド配信（→ §8.5.4） ============ -->

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
@@ -128,6 +129,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         {
             Uaether.Core.NodeClass.Object => new FolderState(parent),
             Uaether.Core.NodeClass.Variable => new BaseDataVariableState(parent),
+            Uaether.Core.NodeClass.Method => new MethodState(parent),
             _ => throw new InvalidOperationException(
                 $"OPC UA サーバーでは未対応の NodeClass '{entry.NodeClass}' です: {entry.NodeId}"),
         };
@@ -140,9 +142,14 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         if (state is BaseInstanceState instance)
         {
             instance.ReferenceTypeId = ReferenceTypeIds.HasComponent;
-            instance.TypeDefinitionId = entry.NodeClass == Uaether.Core.NodeClass.Object
-                ? ObjectTypeIds.FolderType
-                : VariableTypeIds.BaseDataVariableType;
+            if (entry.NodeClass == Uaether.Core.NodeClass.Object)
+            {
+                instance.TypeDefinitionId = ObjectTypeIds.FolderType;
+            }
+            else if (entry.NodeClass == Uaether.Core.NodeClass.Variable)
+            {
+                instance.TypeDefinitionId = VariableTypeIds.BaseDataVariableType;
+            }
         }
 
         if (state is BaseDataVariableState variable)
@@ -150,7 +157,77 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             InitializeVariable(variable, entry);
         }
 
+        if (state is MethodState method)
+        {
+            InitializeMethod(method, entry);
+        }
+
         return state;
+    }
+
+    private void InitializeMethod(MethodState method, NodeEntry entry)
+    {
+        method.Executable = true;
+        method.UserExecutable = true;
+        method.InputArguments = CreateArgumentsProperty(method, "InputArguments",
+            entry.Arguments.Where(argument => argument.Direction == ArgumentDirection.Input).Select(ToSdkArgument).ToArray());
+        method.OutputArguments = CreateArgumentsProperty(method, "OutputArguments",
+            entry.Arguments.Where(argument => argument.Direction == ArgumentDirection.Output).Select(ToSdkArgument).ToArray());
+
+        if (entry.DriverMapping is { } declaration)
+        {
+            if (!_devices.TryGet(declaration.DeviceId, out var registration))
+            {
+                throw new InvalidOperationException(
+                    $"Method {entry.NodeId} が参照するデバイス '{declaration.DeviceId}' は登録されていません。");
+            }
+
+            method.Handle = new MethodBinding(
+                entry,
+                registration.Driver,
+                CreateMethodMapping(entry, declaration),
+                declaration.WriteValue,
+                declaration.DataType);
+        }
+    }
+
+    private static NodeMapping CreateMethodMapping(NodeEntry entry, DriverMappingDeclaration declaration) => new()
+    {
+        NodeId = entry.NodeId,
+        DeviceId = declaration.DeviceId,
+        Address = declaration.WriteTarget ?? declaration.Address
+            ?? throw new InvalidOperationException($"Method {entry.NodeId} の DriverMapping に書き込み先がありません。"),
+        RegisterType = declaration.RegisterType,
+        DataType = declaration.DataType,
+        ByteOrder = declaration.ByteOrder,
+    };
+
+    private Argument ToSdkArgument(ArgumentDeclaration argument) => new()
+    {
+        Name = argument.Name,
+        DataType = UaetherDataTypeMapper.Map(argument.DataType, _model),
+        ValueRank = UaetherDataTypeMapper.MapValueRank(argument.ValueRank),
+        Description = new Opc.Ua.LocalizedText(argument.Description ?? argument.Name),
+    };
+
+    private static PropertyState<Argument[]> CreateArgumentsProperty(
+        MethodState method,
+        string name,
+        Argument[] arguments)
+    {
+        var property = new PropertyState<Argument[]>(method)
+        {
+            NodeId = new Opc.Ua.NodeId($"{method.NodeId}.{name}", method.NodeId.NamespaceIndex),
+            BrowseName = new Opc.Ua.QualifiedName(name, method.BrowseName.NamespaceIndex),
+            DisplayName = new Opc.Ua.LocalizedText(name),
+            TypeDefinitionId = VariableTypeIds.PropertyType,
+            ReferenceTypeId = ReferenceTypeIds.HasProperty,
+            DataType = DataTypeIds.Argument,
+            ValueRank = ValueRanks.OneDimension,
+            Value = arguments,
+        };
+        method.AddChild(property);
+        return property;
     }
 
     private void InitializeVariable(BaseDataVariableState variable, NodeEntry entry)
@@ -393,6 +470,75 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         }
     }
 
+    /// <inheritdoc />
+    protected override ServiceResult Call(
+        ISystemContext context,
+        CallMethodRequest methodToCall,
+        MethodState method,
+        CallMethodResult result)
+    {
+        ArgumentNullException.ThrowIfNull(methodToCall);
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(result);
+
+        if (method.Handle is not MethodBinding binding)
+        {
+            result.StatusCode = StatusCodes.BadNotWritable;
+            return StatusCodes.BadNotWritable;
+        }
+
+        if (binding.Driver is ICallableDriver callable)
+        {
+            var args = methodToCall.InputArguments
+                .Select(argument => argument.Value)
+                .ToArray();
+            var callResult = callable.CallAsync(binding.Mapping, args, CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+            if (!callResult.StatusCode.IsGood)
+            {
+                result.StatusCode = ToSdkStatusCode(callResult.StatusCode);
+                return ToSdkStatusCode(callResult.StatusCode);
+            }
+
+            result.OutputArguments = callResult.Value switch
+            {
+                null => [],
+                IList<object> list => [.. list.Select(value => new Variant(value))],
+                var single => [new Variant(single)],
+            };
+            return ServiceResult.Good;
+        }
+
+        // 方式 A: DriverMapping の WriteValue をそのまま書き込む（→ §8.4.11.2）
+        if (binding.Driver is IWritableDriver writable && binding.WriteValue is not null)
+        {
+            var value = ConvertMethodValue(binding.WriteValue, binding.DataType);
+            var writeResult = writable.WriteAsync(binding.Mapping, value, CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+            if (!writeResult.IsGood)
+            {
+                result.StatusCode = ToSdkStatusCode(writeResult);
+                return ToSdkStatusCode(writeResult);
+            }
+
+            return ServiceResult.Good;
+        }
+
+        result.StatusCode = StatusCodes.BadNotSupported;
+        return StatusCodes.BadNotSupported;
+    }
+
+    private static object ConvertMethodValue(string writeValue, string? dataType) => dataType switch
+    {
+        "Boolean" => bool.Parse(writeValue),
+        "Int32" => int.Parse(writeValue, CultureInfo.InvariantCulture),
+        "Double" => double.Parse(writeValue, CultureInfo.InvariantCulture),
+        "String" or null => writeValue,
+        _ => writeValue,
+    };
+
     private Uaether.Core.DataValue ApplyPipelines(
         NodeEntry entry,
         IReadOnlyList<CompiledTransformPipeline> pipelines,
@@ -488,6 +634,20 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         public readonly CompiledTransformPipeline[] OutboundPipelines = outboundPipelines;
         public object? LastUsableValue;
         public Uaether.Core.DataValue CurrentValue = new(null, Uaether.Core.StatusCode.UncertainInitialValue);
+    }
+
+    private sealed class MethodBinding(
+        NodeEntry entry,
+        IDriver driver,
+        NodeMapping mapping,
+        string? writeValue,
+        string? dataType)
+    {
+        public readonly NodeEntry Entry = entry;
+        public readonly IDriver Driver = driver;
+        public readonly NodeMapping Mapping = mapping;
+        public readonly string? WriteValue = writeValue;
+        public readonly string? DataType = dataType;
     }
 }
 

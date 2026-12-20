@@ -103,6 +103,24 @@ public sealed class SemanticValidator
                     $"Publish は NodeClass=Variable のみに付与できる（このノードは {node.NodeClass}）", node.NodeId));
             }
 
+            // Arguments は Method のみ（→ §8.4.11.1）
+            if (node.Arguments.Count > 0 && node.NodeClass != NodeClass.Method)
+            {
+                diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "ARGUMENTS_ON_NON_METHOD",
+                    $"Arguments は NodeClass=Method のみに付与できる（このノードは {node.NodeClass}）", node.NodeId));
+            }
+
+            // Method は親が Object でなければならない（→ §8.4.11.1 MethodsNode）
+            if (node.NodeClass == NodeClass.Method)
+            {
+                var parent = node.ParentNodeId is { } parentId ? model.FindNode(parentId) : null;
+                if (parent is null || parent.NodeClass != NodeClass.Object)
+                {
+                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "METHOD_WITHOUT_OBJECT_PARENT",
+                        $"Method の親は Object でなければならない（親: {node.ParentNodeId?.ToString() ?? "none"}）", node.NodeId));
+                }
+            }
+
             ValidatePublishes(node, diagnostics);
             ValidateTransformTypes(node, diagnostics);
         }

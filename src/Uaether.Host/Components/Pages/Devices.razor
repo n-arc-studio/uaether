@@ -1,0 +1,67 @@
+@page "/devices"
+@rendermode InteractiveServer
+@inject UaetherBackend Backend
+
+<PageTitle>uaether デバイス</PageTitle>
+<h1>デバイス</h1>
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th>デバイス ID</th>
+            <th>プロトコル</th>
+            <th>表示名</th>
+            <th>状態</th>
+            <th>ノード数</th>
+            <th>操作</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var device in _devices)
+        {
+            <tr>
+                <td>@device.DeviceId</td>
+                <td>@device.Protocol</td>
+                <td>@device.DisplayName</td>
+                <td class="@(device.State == Uaether.Drivers.Abstractions.DriverConnectionState.Connected ? "ok" : "bad")">
+                    @device.State
+                </td>
+                <td>@device.NodeCount</td>
+                <td>
+                    <button disabled="@_busy" @onclick="() => ToggleAsync(device)">
+                        @(device.State == Uaether.Drivers.Abstractions.DriverConnectionState.Connected ? "切断" : "接続")
+                    </button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private IReadOnlyList<DeviceStatus> _devices = [];
+    private bool _busy;
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => _devices = Backend.GetDevices();
+
+    private async Task ToggleAsync(DeviceStatus device)
+    {
+        _busy = true;
+        try
+        {
+            if (device.State == Uaether.Drivers.Abstractions.DriverConnectionState.Connected)
+            {
+                await Backend.DisconnectDeviceAsync(device.DeviceId, CancellationToken.None);
+            }
+            else
+            {
+                await Backend.ConnectDeviceAsync(device.DeviceId, CancellationToken.None);
+            }
+        }
+        finally
+        {
+            _devices = Backend.GetDevices();
+            _busy = false;
+        }
+    }
+}

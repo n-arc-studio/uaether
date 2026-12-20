@@ -61,6 +61,38 @@ public sealed class SugarParserTests
     }
 
     [Fact]
+    public void Parse_MethodArguments_ParsesDirectionAndTypes()
+    {
+        var xml = """
+            <uaether:AddressSpace xmlns:uaether="urn:uaether:extensions" SchemaVersion="1.0">
+              <uaether:Nodes>
+                <uaether:Node NodeId="ns=1;i=5000" BrowseName="1:Line" NodeClass="Object" />
+                <uaether:Node NodeId="ns=1;i=5100" BrowseName="1:ChangeRecipe" NodeClass="Method"
+                              ParentNodeId="ns=1;i=5000">
+                  <uaether:Arguments>
+                    <Argument Name="RecipeId" DataType="String" Direction="Input" />
+                    <Argument Name="Result" DataType="Boolean" Direction="Output" />
+                  </uaether:Arguments>
+                  <uaether:Operation RequiresConfirmation="true" Permission="operator.recipe" />
+                </uaether:Node>
+              </uaether:Nodes>
+            </uaether:AddressSpace>
+            """;
+        var doc = new SugarParser().Parse(xml);
+        var method = doc.Nodes.Single(n => n.NodeClass == "Method");
+
+        Assert.Equal(2, method.Arguments.Count);
+        Assert.Equal("RecipeId", method.Arguments[0].Name);
+        Assert.Equal(ArgumentDirection.Input, method.Arguments[0].Direction);
+        Assert.Equal(ArgumentDirection.Output, method.Arguments[1].Direction);
+        Assert.True(method.Operation!.RequiresConfirmation);
+        Assert.Equal("operator.recipe", method.Operation!.Permission);
+
+        var model = SugarNormalizer.Normalize(doc, new NodeIdMap());
+        Assert.Equal(2, model.Nodes.Single(n => n.NodeClass == NodeClass.Method).Arguments.Count);
+    }
+
+    [Fact]
     public void Normalize_DriverMappingScale_PrependsScaleStage()
     {
         var xml = """

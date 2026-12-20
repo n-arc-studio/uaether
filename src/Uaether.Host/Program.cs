@@ -1,7 +1,27 @@
+using Serilog;
 using Uaether.Host;
+using Uaether.Host.Components;
 
-var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddHostedService<UaetherWorker>();
+var builder = WebApplication.CreateBuilder(args);
 
-var host = builder.Build();
-await host.RunAsync();
+builder.Host.UseSerilog((context, configuration) =>
+    configuration.ReadFrom.Configuration(context.Configuration));
+
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddGrpc();
+builder.Services.AddSingleton<UaetherBackend>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<UaetherBackend>());
+
+var app = builder.Build();
+
+app.UseStaticFiles();
+app.UseAntiforgery();
+
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+app.MapGrpcService<AddressSpaceGrpcService>();
+app.MapGrpcService<TelemetryGrpcService>();
+app.MapGrpcService<DeviceGrpcService>();
+app.MapGrpcService<MethodGrpcService>();
+app.MapGrpcService<DiagnosticsGrpcService>();
+
+await app.RunAsync();

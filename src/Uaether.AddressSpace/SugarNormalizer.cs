@@ -79,6 +79,7 @@ public sealed class SugarNormalizer
             StateMachine = node.StateMachine,
             SceneObject = node.SceneObject,
             StateMapping = node.StateMapping,
+            Arguments = node.Arguments,
             Operation = node.Operation,
             Publishes = node.Publishes,
         };

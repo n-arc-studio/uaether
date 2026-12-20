@@ -1,0 +1,38 @@
+@inject UaetherBackend Backend
+
+<li class="tree-node">
+    <span class="node" @onclick="() => OnSelect.InvokeAsync(Node)">
+        <span class="class">@Node.NodeClass</span>
+        <span class="name">@Node.BrowseName.Name</span>
+        <span class="id">@Node.NodeId</span>
+        @if (Node.IsVariable && Backend.Read(Node.NodeId) is { } value)
+        {
+            <span class="live">@Format(value)</span>
+        }
+    </span>
+    <ul>
+        @foreach (var child in Children)
+        {
+            <TreeNode Node="child" Selected="Selected" OnSelect="OnSelect" />
+        }
+    </ul>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public NodeEntry Node { get; set; } = default!;
+    [Parameter] public string Selected { get; set; } = string.Empty;
+    [Parameter] public EventCallback<NodeEntry> OnSelect { get; set; }
+
+    private IReadOnlyList<NodeEntry> Children =>
+        Backend.Model.Nodes
+            .Where(n => n.ParentNodeId == Node.NodeId)
+            .OrderBy(n => n.BrowseName.Name, StringComparer.Ordinal)
+            .ToArray();
+
+    private static string Format(DataValue value) => value.Value switch
+    {
+        double d => d.ToString("F2", System.Globalization.CultureInfo.CurrentCulture),
+        object v => v.ToString() ?? "-",
+        null => "-",
+    };
+}

@@ -110,6 +110,31 @@ public sealed record OperationDeclaration(
     string? Permission = null,
     bool RequiresSecondApproval = false);
 
+/// <summary>
+/// メソッド引数宣言（→ DESIGN.md §8.4.11.1 / uaether-sugar.xsd <c>ArgumentsType</c>）。
+/// </summary>
+/// <param name="Name">引数名。</param>
+/// <param name="DataType">データ型名。</param>
+/// <param name="Direction">Input / Output。</param>
+/// <param name="ValueRank">ValueRank。</param>
+/// <param name="Description">説明。</param>
+public sealed record ArgumentDeclaration(
+    string Name,
+    string DataType,
+    ArgumentDirection Direction,
+    int ValueRank = 0,
+    string? Description = null);
+
+/// <summary>メソッド引数の方向（→ §8.4.11.1）。</summary>
+public enum ArgumentDirection
+{
+    /// <summary>入力。</summary>
+    Input,
+
+    /// <summary>出力。</summary>
+    Output,
+}
+
 /// <summary>外部配信宣言（→ DESIGN.md §8.5.4 / uaether-sugar.xsd <c>PublishType</c>）。</summary>
 public sealed record PublishDeclaration
 {

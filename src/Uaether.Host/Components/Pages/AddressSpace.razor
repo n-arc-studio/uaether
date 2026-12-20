@@ -1,0 +1,213 @@
+@page "/addressspace"
+@rendermode InteractiveServer
+@inject UaetherBackend Backend
+
+<PageTitle>uaether アドレス空間</PageTitle>
+<h1>アドレス空間</h1>
+
+<div class="split">
+    <div class="pane">
+        <h2>ノードツリー</h2>
+        <ul class="tree">
+            @foreach (var node in _roots)
+            {
+                <TreeNode Node="node" Selected="@_selected" OnSelect="Select" />
+            }
+        </ul>
+    </div>
+    <div class="pane">
+        <h2>糖衣 XML（編集）</h2>
+        <textarea class="editor" @bind="_xml" @bind:after="OnXmlChanged" rows="24"></textarea>
+        <div class="actions">
+            <button @onclick="ValidateAsync" disabled="@_busy">検証</button>
+            <button @onclick="ApplyAsync" disabled="@_busy">適用</button>
+            <button @onclick="ResetAsync" disabled="@_busy">リセット</button>
+            <span class="revision">revision: @_revision</span>
+        </div>
+        @if (_messages.Count > 0)
+        {
+            <ul class="diagnostics">
+                @foreach (var message in _messages)
+                {
+                    <li class="@(message.StartsWith("ERROR", StringComparison.Ordinal) ? "bad" : "warn")">@message</li>
+                }
+            </ul>
+        }
+        @if (!string.IsNullOrEmpty(_selected))
+        {
+            <h3>ノード編集（@_selected）</h3>
+            <div class="actions">
+                <button @onclick="RemoveAsync" disabled="@_busy">削除</button>
+                <label><input type="checkbox" @bind="_cascade" /> 子を cascade 削除</label>
+            </div>
+            <div class="actions">
+                <span>移動先:</span>
+                <select @bind="_moveTarget">
+                    <option value="">（選択）</option>
+                    @foreach (var obj in _objectNodes)
+                    {
+                        <option value="@obj.NodeId">@obj.BrowseName.Name</option>
+                    }
+                </select>
+                <button @onclick="MoveAsync" disabled="@_busy">移動</button>
+            </div>
+            <textarea class="editor" @bind="_fragment" rows="6" placeholder="置換用の糖衣 XML 断片（Modify）"></textarea>
+            <div class="actions">
+                <button @onclick="ModifyAsync" disabled="@_busy">XML で置換</button>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private string _xml = string.Empty;
+    private string _selected = string.Empty;
+    private int _revision;
+    private bool _busy;
+    private bool _cascade;
+    private string _moveTarget = string.Empty;
+    private string _fragment = string.Empty;
+    private IReadOnlyList<string> _messages = [];
+    private AddressSpaceModel _model = default!;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        _xml = Backend.CurrentXml;
+        _revision = Backend.Revision;
+        _model = Backend.Model;
+    }
+
+    private IReadOnlyList<NodeEntry> _roots =>
+        _model.Nodes.Where(n => n.ParentNodeId is null).OrderBy(n => n.BrowseName.Name, StringComparer.Ordinal).ToArray();
+
+    private IReadOnlyList<NodeEntry> GetChildren(NodeEntry parent) =>
+        _model.Nodes
+            .Where(n => n.ParentNodeId == parent.NodeId)
+            .OrderBy(n => n.BrowseName.Name, StringComparer.Ordinal)
+            .ToArray();
+
+    private void Select(NodeEntry node) => _selected = node.NodeId.ToString();
+
+    private void OnXmlChanged() => _messages = [];
+
+    private void ResetAsync()
+    {
+        _xml = Backend.CurrentXml;
+        _revision = Backend.Revision;
+        _messages = [];
+    }
+
+    private async Task ValidateAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Task.Delay(1);
+            _messages = Backend.Validate(_xml)
+                .Select(d => $"{(d.Severity == Uaether.AddressSpace.DiagnosticSeverity.Error ? "ERROR" : "WARN")} {d.Code}: {d.Message}")
+                .ToArray();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ApplyAsync()
+    {
+        _busy = true;
+        try
+        {
+            _revision = await Backend.ImportXmlAsync(_xml, CancellationToken.None);
+            _model = Backend.Model;
+            _messages = ["適用しました。"];
+        }
+        catch (Exception ex)
+        {
+            _messages = [$"ERROR: {ex.Message}"];
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private IReadOnlyList<NodeEntry> _objectNodes =>
+        _model.Nodes
+            .Where(n => n.NodeClass == Uaether.Core.NodeClass.Object && n.NodeId.ToString() != _selected)
+            .OrderBy(n => n.BrowseName.Name, StringComparer.Ordinal)
+            .ToArray();
+
+    private async Task RemoveAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await Backend.ApplyEditAsync(
+                new EditRequest(EditOperationKind.Remove, _revision, _selected, Cascade: _cascade),
+                CancellationToken.None);
+            ShowEdit(result);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task MoveAsync()
+    {
+        if (string.IsNullOrEmpty(_moveTarget))
+        {
+            _messages = ["WARN: 移動先を選択してください。"];
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var result = await Backend.ApplyEditAsync(
+                new EditRequest(EditOperationKind.Move, _revision, _selected, _moveTarget),
+                CancellationToken.None);
+            ShowEdit(result);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ModifyAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_fragment))
+        {
+            _messages = ["WARN: 置換用の XML 断片を入力してください。"];
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var result = await Backend.ApplyEditAsync(
+                new EditRequest(EditOperationKind.Modify, _revision, _selected, XmlFragment: _fragment),
+                CancellationToken.None);
+            ShowEdit(result);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ShowEdit(EditResult result)
+    {
+        _revision = Backend.Revision;
+        _model = Backend.Model;
+        _xml = Backend.CurrentXml;
+        _messages = result.Diagnostics.Count == 0
+            ? ["適用しました。"]
+            : result.Diagnostics
+                .Select(d => $"{(d.Severity == Uaether.AddressSpace.DiagnosticSeverity.Error ? "ERROR" : "WARN")} {d.Code}: {d.Message}")
+                .ToArray();
+    }
+}

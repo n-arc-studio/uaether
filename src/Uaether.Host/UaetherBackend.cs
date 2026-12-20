@@ -1,0 +1,852 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.Json;
+using System.Xml.Linq;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Uaether.AddressSpace;
+using Uaether.Core;
+using Uaether.Drivers.Abstractions;
+using Uaether.Drivers.Modbus;
+using Uaether.Drivers.Virtual;
+using Uaether.Server;
+using Uaether.Transforms;
+
+namespace Uaether.Host;
+
+/// <summary>ライブ値の 1 更新。</summary>
+/// <param name="NodeId">対象ノード。</param>
+/// <param name="Value">変換後の値。</param>
+public sealed record LiveValueUpdate(NodeId NodeId, DataValue Value);
+
+/// <summary>ライブ値更新イベント。</summary>
+public sealed class LiveValueEventArgs(IReadOnlyList<LiveValueUpdate> Updates) : EventArgs
+{
+    /// <summary>更新された値。</summary>
+    public IReadOnlyList<LiveValueUpdate> Updates { get; } = Updates;
+}
+
+/// <summary>デバイス状態のスナップショット。</summary>
+public sealed record DeviceStatus(
+    string DeviceId,
+    string Protocol,
+    string DisplayName,
+    DriverConnectionState State,
+    int NodeCount);
+
+/// <summary>バックエンドの診断スナップショット。</summary>
+public sealed record BackendDiagnostics(
+    DateTimeOffset StartTime,
+    double WorkingSetMb,
+    int DeviceTotal,
+    int DeviceOnline,
+    int NodeCount,
+    int Revision,
+    bool UaServerRunning);
+
+/// <summary>ApplyEdit の操作種別（→ DESIGN.md §5.3.1）。</summary>
+public enum EditOperationKind
+{
+    /// <summary>ノードを追加する。</summary>
+    Add,
+
+    /// <summary>既存ノードを置換する。</summary>
+    Modify,
+
+    /// <summary>ノードを削除する。</summary>
+    Remove,
+
+    /// <summary>ノードの親を変更する。</summary>
+    Move,
+}
+
+/// <summary>ApplyEdit のリクエスト（楽観的ロック付き、→ §5.3.1）。</summary>
+/// <param name="Kind">操作種別。</param>
+/// <param name="ExpectedRevision">期待する現リビジョン。不一致は REVISION_CONFLICT。</param>
+/// <param name="NodeId">対象ノード ID（Add では無視）。</param>
+/// <param name="ParentNodeId">Add の親 / Move の新親。</param>
+/// <param name="XmlFragment">Add / Modify の糖衣 XML 断片。</param>
+/// <param name="Cascade">Remove で子も cascade 削除するか。</param>
+public sealed record EditRequest(
+    EditOperationKind Kind,
+    int ExpectedRevision,
+    string? NodeId = null,
+    string? ParentNodeId = null,
+    string? XmlFragment = null,
+    bool Cascade = false);
+
+/// <summary>ApplyEdit の結果。</summary>
+/// <param name="Revision">適用後のリビジョン（失敗時は現リビジョン）。</param>
+/// <param name="Diagnostics">検証・衝突診断。</param>
+public sealed record EditResult(int Revision, IReadOnlyList<Diagnostic> Diagnostics);
+
+/// <summary>
+/// アドレス空間・ドライバ・OPC UA サーバーを統括するバックエンド。
+/// gRPC API と Web UI の共通状態源である（→ DESIGN.md §5.3 / §2.1「設定の正本はバックエンド」）。
+/// </summary>
+public sealed class UaetherBackend : IHostedService, IAsyncDisposable
+{
+    private static readonly Action<ILogger, int, Exception?> BackendStartedLog =
+        LoggerMessage.Define<int>(LogLevel.Information, new EventId(10, "BackendStarted"),
+            "uaether backend started with {NodeCount} nodes.");
+    private static readonly Action<ILogger, int, Exception?> ReloadedLog =
+        LoggerMessage.Define<int>(LogLevel.Information, new EventId(11, "BackendReloaded"),
+            "Address space reloaded (revision {Revision}).");
+    private static readonly Action<ILogger, string, Exception?> UaServerFailedLog =
+        LoggerMessage.Define<string>(LogLevel.Warning, new EventId(12, "UaServerFailed"),
+            "OPC UA サーバーの起動に失敗しました（UI / gRPC は継続）: {Message}");
+    private static readonly Action<ILogger, string, int, string, Exception?> TransformFailedLog =
+        LoggerMessage.Define<string, int, string>(LogLevel.Warning, new EventId(13, "TransformFailed"),
+            "Transform failed for node {NodeId} at stage {StageIndex} with {StatusCode}");
+
+    private readonly ILoggerFactory _loggerFactory;
+    private readonly ILogger<UaetherBackend> _logger;
+    private readonly IConfiguration _configuration;
+    private readonly string _schemaPath;
+    private readonly SemaphoreSlim _reloadLock = new(1, 1);
+    private readonly CancellationTokenSource _cts = new();
+    private readonly ConcurrentDictionary<NodeId, DataValue> _liveValues = new();
+    private readonly Dictionary<NodeId, CompiledTransformPipeline[]> _inboundPipelines = [];
+    private readonly Dictionary<NodeId, CompiledTransformPipeline[]> _outboundPipelines = [];
+    private readonly List<IDisposable> _valueSubscriptions = [];
+    private readonly DateTimeOffset _startTime = DateTimeOffset.UtcNow;
+
+    private AddressSpaceModel _model;
+    private NodeIdMap _nodeIdMap = new();
+    private string _currentXml;
+    private DeviceRegistry _registry = new();
+    private IReadOnlyList<IDriver> _drivers = [];
+    private UaetherServerHost? _serverHost;
+    private int _revision;
+
+    /// <summary>バックエンドを作成する。</summary>
+    public UaetherBackend(IConfiguration configuration, ILoggerFactory loggerFactory)
+    {
+        _configuration = configuration;
+        _loggerFactory = loggerFactory;
+        _logger = loggerFactory.CreateLogger<UaetherBackend>();
+        _schemaPath = Path.Combine(AppContext.BaseDirectory, "schemas", "uaether-sugar.xsd");
+        _currentXml = DemoModel.Xml;
+        _model = BuildModel(_currentXml);
+    }
+
+    /// <summary>現在のリビジョン。</summary>
+    public int Revision => Volatile.Read(ref _revision);
+
+    /// <summary>現在の糖衣 XML（編集対象）。</summary>
+    public string CurrentXml => _currentXml;
+
+    /// <summary>現在のアドレス空間モデル。</summary>
+    public AddressSpaceModel Model => _model;
+
+    /// <summary>OPC UA サーバーが起動しているか。</summary>
+    public bool UaServerRunning => _serverHost is not null;
+
+    /// <summary>アドレス空間が変更された。</summary>
+    public event EventHandler<int>? AddressSpaceChanged;
+
+    /// <summary>ライブ値が更新された。</summary>
+    public event EventHandler<LiveValueEventArgs>? ValuesChanged;
+
+    /// <inheritdoc />
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await ReloadCoreAsync(_model, _currentXml, cancellationToken).ConfigureAwait(false);
+        BackendStartedLog(_logger, _model.NodeCount, null);
+    }
+
+    /// <inheritdoc />
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await TeardownAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>ライブ値のスナップショット。</summary>
+    public IReadOnlyList<LiveNode> GetLiveNodes()
+    {
+        var result = new List<LiveNode>(_model.NodeCount);
+        foreach (var entry in _model.Nodes)
+        {
+            _liveValues.TryGetValue(entry.NodeId, out var value);
+            result.Add(new LiveNode(entry, value));
+        }
+
+        return result;
+    }
+
+    /// <summary>1 ノードのライブ値。</summary>
+    public DataValue? Read(NodeId nodeId) => _liveValues.GetValueOrDefault(nodeId);
+
+    /// <summary>デバイス一覧。</summary>
+    public IReadOnlyList<DeviceStatus> GetDevices()
+    {
+        return _registry.Devices
+            .Select(d => new DeviceStatus(
+                d.Configuration.DeviceId,
+                d.Driver.ProtocolName,
+                d.Configuration.DisplayName,
+                d.Driver.State,
+                _model.Nodes.Count(n => n.DriverMapping?.DeviceId == d.Configuration.DeviceId)))
+            .OrderBy(d => d.DeviceId, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    /// <summary>診断スナップショット。</summary>
+    public BackendDiagnostics GetDiagnostics()
+    {
+        var devices = GetDevices();
+        return new BackendDiagnostics(
+            _startTime,
+            Environment.WorkingSet / 1024.0 / 1024.0,
+            devices.Count,
+            devices.Count(d => d.State == DriverConnectionState.Connected),
+            _model.NodeCount,
+            Revision,
+            UaServerRunning);
+    }
+
+    /// <summary>XML を検証する（適用しない）。</summary>
+    public IReadOnlyList<Diagnostic> Validate(string xml)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(xml);
+        try
+        {
+            var model = BuildModel(xml);
+            return new SemanticValidator().Validate(model).ToArray();
+        }
+        catch (Exception ex) when (ex is SugarParseException or AddressSpaceException or FormatException)
+        {
+            return [new Diagnostic(DiagnosticSeverity.Error, "PARSE_ERROR", ex.Message, null)];
+        }
+    }
+
+    /// <summary>XML を適用してアドレス空間を再読み込みする。</summary>
+    /// <returns>新リビジョン。</returns>
+    public async Task<int> ImportXmlAsync(string xml, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(xml);
+        var model = BuildModel(xml);
+        await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await TeardownAsync().ConfigureAwait(false);
+            _currentXml = xml;
+            await ReloadCoreAsync(model, xml, cancellationToken).ConfigureAwait(false);
+            return Revision;
+        }
+        finally
+        {
+            _reloadLock.Release();
+        }
+    }
+
+    /// <summary>ノード単位の編集を適用する（楽観的ロック、→ DESIGN.md §5.3.1）。</summary>
+    public async Task<EditResult> ApplyEditAsync(EditRequest request, CancellationToken cancellationToken)
+    {
+        if (request.ExpectedRevision != Revision)
+        {
+            return new EditResult(Revision,
+            [
+                new Diagnostic(DiagnosticSeverity.Error, "REVISION_CONFLICT",
+                    $"期待リビジョン {request.ExpectedRevision} が現リビジョン {Revision} と一致しません。", null),
+            ]);
+        }
+
+        string newXml;
+        try
+        {
+            newXml = ApplyEditToXml(request);
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or FormatException or InvalidOperationException or KeyNotFoundException)
+        {
+            return new EditResult(Revision,
+            [
+                new Diagnostic(DiagnosticSeverity.Error, "EDIT_ERROR", ex.Message, null),
+            ]);
+        }
+
+        var diagnostics = Validate(newXml);
+        if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+        {
+            return new EditResult(Revision, diagnostics);
+        }
+
+        var model = BuildModel(newXml);
+        await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await TeardownAsync().ConfigureAwait(false);
+            _currentXml = newXml;
+            await ReloadCoreAsync(model, newXml, cancellationToken).ConfigureAwait(false);
+            return new EditResult(Revision, diagnostics);
+        }
+        finally
+        {
+            _reloadLock.Release();
+        }
+    }
+
+    private string ApplyEditToXml(EditRequest request)
+    {
+        var doc = XDocument.Parse(_currentXml);
+        var ns = XNamespace.Get(SugarParser.ExtensionsNamespace);
+        var nodes = doc.Root?.Element(ns + "Nodes")
+            ?? throw new InvalidOperationException("AddressSpace/Nodes 要素が見つかりません。");
+
+        switch (request.Kind)
+        {
+            case EditOperationKind.Add:
+            {
+                if (string.IsNullOrWhiteSpace(request.XmlFragment))
+                {
+                    throw new InvalidOperationException("Add には XmlFragment が必要です。");
+                }
+
+                var fragment = XElement.Parse(request.XmlFragment);
+                if (request.ParentNodeId is not null && fragment.Attribute("ParentNodeId") is null)
+                {
+                    fragment.SetAttributeValue("ParentNodeId", request.ParentNodeId);
+                }
+
+                nodes.Add(fragment);
+                break;
+            }
+
+            case EditOperationKind.Modify:
+            {
+                var existing = FindNodeElement(nodes, ns, request.NodeId);
+                if (string.IsNullOrWhiteSpace(request.XmlFragment))
+                {
+                    throw new InvalidOperationException("Modify には XmlFragment が必要です。");
+                }
+
+                existing.ReplaceWith(XElement.Parse(request.XmlFragment));
+                break;
+            }
+
+            case EditOperationKind.Remove:
+            {
+                var existing = FindNodeElement(nodes, ns, request.NodeId);
+                var children = nodes.Elements(ns + "Node")
+                    .Where(e => (string?)e.Attribute("ParentNodeId") == request.NodeId)
+                    .ToArray();
+                if (children.Length > 0 && !request.Cascade)
+                {
+                    throw new InvalidOperationException(
+                        $"子ノードが {children.Length} 件あるため削除できません。cascade を指定してください。");
+                }
+
+                foreach (var child in children)
+                {
+                    child.Remove();
+                }
+
+                existing.Remove();
+                break;
+            }
+
+            case EditOperationKind.Move:
+            {
+                var existing = FindNodeElement(nodes, ns, request.NodeId);
+                if (request.ParentNodeId is null)
+                {
+                    throw new InvalidOperationException("Move には ParentNodeId が必要です。");
+                }
+
+                if (request.ParentNodeId == request.NodeId)
+                {
+                    throw new InvalidOperationException("自分自身を親にすることはできません。");
+                }
+
+                existing.SetAttributeValue("ParentNodeId", request.ParentNodeId);
+                break;
+            }
+        }
+
+        return doc.ToString();
+    }
+
+    private static XElement FindNodeElement(XElement nodes, XNamespace ns, string? nodeId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nodeId);
+        return nodes.Elements(ns + "Node").FirstOrDefault(e => (string?)e.Attribute("NodeId") == nodeId)
+            ?? throw new KeyNotFoundException($"NodeId {nodeId} のノードが見つかりません。");
+    }
+
+    /// <summary>変数に値を書く（Outbound 変換経由、→ §4.6.4）。</summary>
+    public async Task<StatusCode> WriteAsync(NodeId nodeId, object value, CancellationToken cancellationToken)
+    {
+        var entry = _model.FindNode(nodeId) ?? throw new KeyNotFoundException($"NodeId {nodeId} が見つかりません。");
+        if ((entry.AccessLevel & AccessLevel.CurrentWrite) == 0)
+        {
+            return StatusCode.BadNotWritable;
+        }
+
+        if (entry.DriverMapping is null)
+        {
+            return StatusCode.BadWriteNotSupported;
+        }
+
+        if (!_outboundPipelines.TryGetValue(nodeId, out var outbound) || outbound.Length == 0)
+        {
+            return StatusCode.BadWriteNotSupported;
+        }
+
+        if (!_registry.TryGet(entry.DriverMapping.DeviceId, out var registration) ||
+            registration.Driver is not IWritableDriver writable)
+        {
+            return StatusCode.BadNoCommunication;
+        }
+
+        var transformed = ApplyPipelines(new DataValue(value), outbound);
+        if (!transformed.StatusCode.IsUsable)
+        {
+            return transformed.StatusCode;
+        }
+
+        var mapping = CreateMapping(entry);
+        var result = await writable.WriteAsync(mapping, transformed.Value!, cancellationToken).ConfigureAwait(false);
+        if (result.IsGood)
+        {
+            _liveValues[nodeId] = new DataValue(value);
+            RaiseValues([new LiveValueUpdate(nodeId, _liveValues[nodeId])]);
+        }
+
+        return result;
+    }
+
+    /// <summary>メソッドを呼び出す（方式 A: DriverMapping.WriteValue、→ §8.4.11.2）。</summary>
+    public async Task<StatusCode> CallMethodAsync(NodeId methodNodeId, CancellationToken cancellationToken)
+    {
+        var entry = _model.FindNode(methodNodeId) ?? throw new KeyNotFoundException($"NodeId {methodNodeId} が見つかりません。");
+        if (entry.NodeClass != NodeClass.Method)
+        {
+            return StatusCode.BadNotSupported;
+        }
+
+        if (entry.DriverMapping is null)
+        {
+            return StatusCode.BadNotSupported;
+        }
+
+        if (!_registry.TryGet(entry.DriverMapping.DeviceId, out var registration) ||
+            registration.Driver is not IWritableDriver writable)
+        {
+            return StatusCode.BadNoCommunication;
+        }
+
+        var target = entry.DriverMapping.WriteTarget ?? entry.DriverMapping.Address;
+        if (target is null || entry.DriverMapping.WriteValue is null)
+        {
+            return StatusCode.BadNotSupported;
+        }
+
+        var value = ConvertMethodValue(entry.DriverMapping.WriteValue, entry.DriverMapping.DataType);
+        var mapping = new NodeMapping
+        {
+            NodeId = entry.NodeId,
+            DeviceId = entry.DriverMapping.DeviceId,
+            Address = target,
+            RegisterType = entry.DriverMapping.RegisterType,
+            DataType = entry.DriverMapping.DataType,
+            ByteOrder = entry.DriverMapping.ByteOrder,
+        };
+        var result = await writable.WriteAsync(mapping, value, cancellationToken).ConfigureAwait(false);
+        if (result.IsGood)
+        {
+            // 書き込み先と同じアドレスを持つ Variable のライブ値を更新する
+            foreach (var variable in _model.Nodes
+                .Where(n => n.IsVariable && n.DriverMapping?.Address == target))
+            {
+                _liveValues[variable.NodeId] = new DataValue(value);
+            }
+
+            RaiseValues(_model.Nodes
+                .Where(n => n.IsVariable && n.DriverMapping?.Address == target)
+                .Select(n => new LiveValueUpdate(n.NodeId, _liveValues[n.NodeId]))
+                .ToArray());
+        }
+
+        return result;
+    }
+
+    private static object ConvertMethodValue(string writeValue, string? dataType) => dataType switch
+    {
+        "Boolean" => bool.Parse(writeValue),
+        "Int32" => int.Parse(writeValue, System.Globalization.CultureInfo.InvariantCulture),
+        "Double" => double.Parse(writeValue, System.Globalization.CultureInfo.InvariantCulture),
+        "String" or null => writeValue,
+        _ => writeValue,
+    };
+
+    /// <summary>デバイスを接続する。</summary>
+    public async Task ConnectDeviceAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        var registration = GetRegistration(deviceId);
+        await registration.Driver.ConnectAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>デバイスを切断する。</summary>
+    public async Task DisconnectDeviceAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        var registration = GetRegistration(deviceId);
+        await registration.Driver.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>ライブ値更新を購読する。</summary>
+    public IDisposable SubscribeValues(EventHandler<LiveValueEventArgs> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        ValuesChanged += handler;
+        return new EventSubscription(() => ValuesChanged -= handler);
+    }
+
+    /// <summary>アドレス空間変更を購読する。</summary>
+    public IDisposable SubscribeAddressSpace(EventHandler<int> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        AddressSpaceChanged += handler;
+        return new EventSubscription(() => AddressSpaceChanged -= handler);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await TeardownAsync().ConfigureAwait(false);
+        _cts.Dispose();
+        _reloadLock.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    private DeviceRegistration GetRegistration(string deviceId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+        if (!_registry.TryGet(deviceId, out var registration))
+        {
+            throw new KeyNotFoundException($"デバイス '{deviceId}' は登録されていません。");
+        }
+
+        return registration;
+    }
+
+    private AddressSpaceModel BuildModel(string xml)
+    {
+        var document = new SugarParser().Parse(xml, File.Exists(_schemaPath) ? _schemaPath : null);
+        var model = SugarNormalizer.Normalize(document, _nodeIdMap);
+        var diagnostics = new SemanticValidator().Validate(model);
+        var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        if (errors.Length > 0)
+        {
+            throw new AddressSpaceException(
+                $"セマンティック検証で {errors.Length} 件のエラー: {string.Join(" / ", errors.Select(e => $"{e.Code}: {e.Message}"))}");
+        }
+
+        return model;
+    }
+
+    private async Task ReloadCoreAsync(AddressSpaceModel model, string xml, CancellationToken cancellationToken)
+    {
+        _model = model;
+        _liveValues.Clear();
+        _inboundPipelines.Clear();
+        _outboundPipelines.Clear();
+
+        foreach (var entry in model.Nodes.Where(n => n.IsVariable && n.DriverMapping is not null))
+        {
+            _inboundPipelines[entry.NodeId] = GetPipelines(entry, TransformDirection.Inbound);
+            _outboundPipelines[entry.NodeId] = GetPipelines(entry, TransformDirection.Outbound);
+        }
+
+        _registry = new DeviceRegistry();
+        _drivers = await CreateAndConnectDriversAsync(model, _registry, cancellationToken).ConfigureAwait(false);
+        SubscribeLiveValues(model);
+        await StartUaServerAsync(model, cancellationToken).ConfigureAwait(false);
+
+        var revision = Interlocked.Increment(ref _revision);
+        AddressSpaceChanged?.Invoke(this, revision);
+    }
+
+    private async Task TeardownAsync()
+    {
+        foreach (var subscription in _valueSubscriptions)
+        {
+            subscription.Dispose();
+        }
+
+        _valueSubscriptions.Clear();
+
+        if (_serverHost is not null)
+        {
+            await _serverHost.StopAsync().ConfigureAwait(false);
+            _serverHost = null;
+        }
+
+        foreach (var driver in _drivers)
+        {
+            await driver.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            await driver.DisposeAsync().ConfigureAwait(false);
+        }
+
+        _drivers = [];
+    }
+
+    private async Task StartUaServerAsync(AddressSpaceModel model, CancellationToken cancellationToken)
+    {
+        var serverOptions = new UaetherServerOptions { BaseAddresses = [] };
+        _configuration.GetSection("Uaether:Server").Bind(serverOptions);
+        if (serverOptions.BaseAddresses.Length == 0)
+        {
+            serverOptions.BaseAddresses = ["opc.tcp://localhost:4840/uaether"];
+        }
+
+        var nodeManagerFactory = new UaetherNodeManagerFactory(
+            model,
+            _registry,
+            serverOptions.DefaultSamplingInterval,
+            _loggerFactory.CreateLogger<UaetherNodeManager>());
+        var host = new UaetherServerHost(
+            serverOptions,
+            nodeManagerFactory,
+            _loggerFactory.CreateLogger<UaetherServerHost>());
+        try
+        {
+            await host.StartAsync(cancellationToken).ConfigureAwait(false);
+            _serverHost = host;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Opc.Ua.ServiceResultException)
+        {
+            // Method / ObjectType など未対応ノードがあっても UI / gRPC は継続する
+            UaServerFailedLog(_logger, $"{ex} / INNER: {ex.InnerException}", null);
+            await host.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private void SubscribeLiveValues(AddressSpaceModel model)
+    {
+        foreach (var entry in model.Nodes.Where(n => n.IsVariable && n.DriverMapping is not null))
+        {
+            if (!_registry.TryGet(entry.DriverMapping!.DeviceId, out var registration) ||
+                registration.Driver is not IReadableDriver readable)
+            {
+                continue;
+            }
+
+            var mapping = CreateMapping(entry);
+            var nodeId = entry.NodeId;
+            var inbound = _inboundPipelines[nodeId];
+            var subscription = readable.Subscribe(
+                [mapping],
+                TimeSpan.FromMilliseconds(250),
+                raw => OnDriverValue(nodeId, inbound, raw));
+            _valueSubscriptions.Add(subscription);
+        }
+    }
+
+    private void OnDriverValue(NodeId nodeId, CompiledTransformPipeline[] inbound, DataValue raw)
+    {
+        var transformed = ApplyPipelines(raw, inbound);
+        _liveValues[nodeId] = transformed;
+        RaiseValues([new LiveValueUpdate(nodeId, transformed)]);
+    }
+
+    private void RaiseValues(IReadOnlyList<LiveValueUpdate> updates)
+    {
+        try
+        {
+            ValuesChanged?.Invoke(this, new LiveValueEventArgs(updates));
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
+        {
+            // 購読者解除中は正常
+        }
+    }
+
+    private static NodeMapping CreateMapping(NodeEntry entry)
+    {
+        var declaration = entry.DriverMapping!;
+        return new NodeMapping
+        {
+            NodeId = entry.NodeId,
+            DeviceId = declaration.DeviceId,
+            Address = declaration.Address!,
+            RegisterType = declaration.RegisterType,
+            DataType = declaration.DataType ?? entry.DataType,
+            ByteOrder = declaration.ByteOrder,
+            ElementStride = declaration.ElementStride,
+            CountAddress = declaration.CountAddress,
+            WriteAddress = declaration.WriteTarget,
+        };
+    }
+
+    private static DataValue ApplyPipelines(DataValue value, CompiledTransformPipeline[] pipelines)
+    {
+        var result = value;
+        foreach (var pipeline in pipelines)
+        {
+            var transformed = pipeline.Apply(result.Value, result.StatusCode, result.SourceTimestamp);
+            if (!transformed.IsSuccess)
+            {
+                return new DataValue(result.Value, transformed.Value.StatusCode, result.SourceTimestamp);
+            }
+
+            result = transformed.Value;
+        }
+
+        return result;
+    }
+
+    private static CompiledTransformPipeline[] GetPipelines(NodeEntry entry, TransformDirection direction) =>
+        entry.Transforms
+            .Where(p => p.Enabled && (p.Direction == direction || p.Direction == TransformDirection.Both))
+            .Select(TransformPipelineCompiler.Compile)
+            .ToArray();
+
+    private async Task<IReadOnlyList<IDriver>> CreateAndConnectDriversAsync(
+        AddressSpaceModel model,
+        DeviceRegistry registry,
+        CancellationToken cancellationToken)
+    {
+        var deviceConfigurations = _configuration.GetSection("Uaether:Devices")
+            .GetChildren()
+            .Where(section => section.GetValue("Enabled", true))
+            .Select(ParseDeviceConfiguration)
+            .ToDictionary(c => c.DeviceId, StringComparer.Ordinal);
+        var requiredDeviceIds = model.Nodes
+            .Where(n => n.DriverMapping is not null)
+            .Select(n => n.DriverMapping!.DeviceId)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        if (deviceConfigurations.Count == 0 && requiredDeviceIds.Length == 0)
+        {
+            return [];
+        }
+
+        foreach (var deviceId in requiredDeviceIds)
+        {
+            if (!deviceConfigurations.ContainsKey(deviceId))
+            {
+                throw new InvalidOperationException(
+                    $"AddressSpace が参照するデバイス '{deviceId}' の設定が Uaether:Devices にありません。");
+            }
+        }
+
+        var drivers = new List<IDriver>(requiredDeviceIds.Length);
+        try
+        {
+            foreach (var deviceId in requiredDeviceIds)
+            {
+                var deviceConfiguration = deviceConfigurations[deviceId];
+                var factory = CreateDriverFactory(deviceConfiguration.Protocol);
+                var driver = factory.Create(
+                    deviceId,
+                    deviceConfiguration,
+                    _loggerFactory.CreateLogger(factory.GetType()));
+                if (driver is VirtualDriver virtualDriver)
+                {
+                    ConfigureVirtualDriver(virtualDriver, model, deviceId);
+                }
+
+                registry.Register(deviceConfiguration, driver);
+                drivers.Add(driver);
+                await driver.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            foreach (var driver in drivers)
+            {
+                await driver.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+                await driver.DisposeAsync().ConfigureAwait(false);
+            }
+
+            throw;
+        }
+
+        return drivers;
+    }
+
+    private static void ConfigureVirtualDriver(VirtualDriver driver, AddressSpaceModel model, string deviceId)
+    {
+        foreach (var mapping in model.Nodes
+            .Where(n => n.DriverMapping?.DeviceId == deviceId)
+            .Select(n => n.DriverMapping!))
+        {
+            var address = mapping.Address;
+            if (string.IsNullOrEmpty(address))
+            {
+                continue;
+            }
+
+            switch (address)
+            {
+                case "Temperature":
+                    driver.SetWaveform(address, new Waveform(WaveformKind.Sine, Amplitude: 5, Offset: 20));
+                    break;
+                case "Pressure":
+                    driver.SetWaveform(address, new Waveform(WaveformKind.Ramp, Amplitude: 3, Offset: 1, PeriodSec: 8));
+                    break;
+                case "Counter":
+                    driver.SetWaveform(address, new Waveform(WaveformKind.Ramp, Amplitude: 100, Offset: 0, PeriodSec: 10));
+                    break;
+                case "Setpoint":
+                    driver.SetValue(address, 75.0);
+                    break;
+                case "RunState":
+                    driver.SetValue(address, "RUNNING");
+                    break;
+                default:
+                    driver.SetWaveform(address, new Waveform(WaveformKind.Sine, Amplitude: 1, Offset: 0));
+                    break;
+            }
+        }
+    }
+
+    private static DeviceConnectionConfig ParseDeviceConfiguration(IConfigurationSection section)
+    {
+        var deviceId = section["DeviceId"] ?? section.Key;
+        var protocol = section["Protocol"] ?? throw new InvalidOperationException(
+            $"Uaether:Devices:{deviceId}:Protocol が必要です。");
+        var extra = section.GetSection("Extra")
+            .GetChildren()
+            .ToDictionary(child => child.Key, child => child.Value ?? string.Empty, StringComparer.OrdinalIgnoreCase);
+
+        return new DeviceConnectionConfig
+        {
+            DeviceId = deviceId,
+            Protocol = protocol,
+            DisplayName = section["DisplayName"] ?? deviceId,
+            Enabled = section.GetValue("Enabled", true),
+            Host = section["Host"],
+            Port = section.GetValue<int?>("Port"),
+            ConnectTimeout = TimeSpan.FromMilliseconds(section.GetValue("ConnectTimeoutMs", 5000)),
+            ReadTimeout = TimeSpan.FromMilliseconds(section.GetValue("ReadTimeoutMs", 2000)),
+            Extra = extra,
+        };
+    }
+
+    private static IDriverFactory CreateDriverFactory(string protocol) =>
+        protocol switch
+        {
+            VirtualDriver.Protocol => new VirtualDriverFactory(),
+            ModbusTcpDriver.Protocol => new ModbusDriverFactory(),
+            _ => throw new InvalidOperationException($"未対応のドライバプロトコルです: {protocol}"),
+        };
+
+    private sealed class EventSubscription(Action unsubscribe) : IDisposable
+    {
+        private Action? _unsubscribe = unsubscribe;
+
+        public void Dispose()
+        {
+            var action = Interlocked.Exchange(ref _unsubscribe, null);
+            action?.Invoke();
+        }
+    }
+}
+
+/// <summary>ライブ値付きノード。</summary>
+/// <param name="Entry">ノード宣言。</param>
+/// <param name="Value">最新のライブ値（未受信なら null）。</param>
+public sealed record LiveNode(NodeEntry Entry, DataValue? Value);

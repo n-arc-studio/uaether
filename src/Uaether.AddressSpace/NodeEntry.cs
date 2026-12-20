@@ -74,6 +74,9 @@ public sealed class NodeEntry
     /// <summary>状態マッピング。</summary>
     public StateMappingDeclaration? StateMapping { get; init; }
 
+    /// <summary>メソッド引数宣言（Method のみ、→ §8.4.11.1）。</summary>
+    public IReadOnlyList<ArgumentDeclaration> Arguments { get; init; } = [];
+
     /// <summary>操作ポリシー。</summary>
     public OperationDeclaration? Operation { get; init; }
 

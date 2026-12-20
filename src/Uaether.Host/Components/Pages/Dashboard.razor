@@ -1,0 +1,158 @@
+@page "/"
+@rendermode InteractiveServer
+@inject UaetherBackend Backend
+
+<PageTitle>uaether ダッシュボード</PageTitle>
+<h1>ダッシュボード</h1>
+
+<div class="cards">
+    <div class="card">
+        <span class="label">ノード数</span>
+        <span class="value">@_diagnostics.NodeCount</span>
+    </div>
+    <div class="card">
+        <span class="label">デバイス（オンライン / 合計）</span>
+        <span class="value">@_diagnostics.DeviceOnline / @_diagnostics.DeviceTotal</span>
+    </div>
+    <div class="card">
+        <span class="label">リビジョン</span>
+        <span class="value">@_diagnostics.Revision</span>
+    </div>
+    <div class="card">
+        <span class="label">OPC UA サーバー</span>
+        <span class="value @(Backend.UaServerRunning ? "ok" : "bad")">@(Backend.UaServerRunning ? "起動" : "停止")</span>
+    </div>
+</div>
+
+<h2>メソッド</h2>
+<table class="grid">
+    <thead>
+        <tr>
+            <th>NodeId</th>
+            <th>表示名</th>
+            <th>操作</th>
+            <th>結果</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var method in _methods)
+        {
+            <tr>
+                <td>@method.NodeId</td>
+                <td>@method.DisplayName.Text</td>
+                <td>
+                    <button @onclick="() => CallAsync(method)" disabled="@_calling">
+                        実行
+                    </button>
+                </td>
+                <td class="@(_lastResult?.NodeId == method.NodeId ? (_lastResult.Ok ? "ok" : "bad") : "")">
+                    @(_lastResult?.NodeId == method.NodeId ? _lastResult.Message : "-")
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<h2>ライブ値</h2>
+<table class="grid">
+    <thead>
+        <tr>
+            <th>NodeId</th>
+            <th>表示名</th>
+            <th>型</th>
+            <th>値</th>
+            <th>品質</th>
+            <th>時刻</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var node in _nodes)
+        {
+            <tr>
+                <td>@node.Entry.NodeId</td>
+                <td>@node.Entry.DisplayName.Text</td>
+                <td>@node.Entry.DataType</td>
+                <td>@FormatValue(node.Value)</td>
+                <td class="@(node.Value?.StatusCode.IsGoodSeverity == true ? "ok" : "bad")">
+                    @(node.Value?.StatusCode.ToString() ?? "-")
+                </td>
+                <td>@(node.Value?.SourceTimestamp.ToLocalTime().ToString("HH:mm:ss.fff") ?? "-")</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private sealed record MethodResult(NodeId NodeId, bool Ok, string Message);
+
+    private BackendDiagnostics _diagnostics = default!;
+    private IReadOnlyList<LiveNode> _nodes = [];
+    private IReadOnlyList<NodeEntry> _methods = [];
+    private MethodResult? _lastResult;
+    private bool _calling;
+    private IDisposable? _subscription;
+    private System.Threading.Timer? _timer;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        Refresh();
+        _subscription = Backend.SubscribeValues(OnValuesChanged);
+        _timer = new System.Threading.Timer(_ => InvokeAsync(StateHasChanged), null, 1000, 1000);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _subscription?.Dispose();
+        _timer?.Dispose();
+    }
+
+    private void OnValuesChanged(object? sender, LiveValueEventArgs e)
+    {
+        Refresh();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private async Task CallAsync(NodeEntry method)
+    {
+        _calling = true;
+        try
+        {
+            var status = await Backend.CallMethodAsync(method.NodeId, CancellationToken.None);
+            _lastResult = new MethodResult(method.NodeId, status.IsGood, status.ToString());
+        }
+        catch (Exception ex)
+        {
+            _lastResult = new MethodResult(method.NodeId, false, ex.Message);
+        }
+        finally
+        {
+            _calling = false;
+            StateHasChanged();
+        }
+    }
+
+    private void Refresh()
+    {
+        _diagnostics = Backend.GetDiagnostics();
+        _nodes = Backend.GetLiveNodes()
+            .Where(n => n.Entry.IsVariable)
+            .OrderBy(n => n.Entry.NodeId.ToString(), StringComparer.Ordinal)
+            .ToArray();
+        _methods = Backend.Model.Nodes
+            .Where(n => n.NodeClass == NodeClass.Method)
+            .OrderBy(n => n.NodeId.ToString(), StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private static string FormatValue(DataValue? value) => value?.Value switch
+    {
+        null => "-",
+        double d => d.ToString("F2", System.Globalization.CultureInfo.CurrentCulture),
+        float f => f.ToString("F2", System.Globalization.CultureInfo.CurrentCulture),
+        int i => i.ToString(System.Globalization.CultureInfo.CurrentCulture),
+        long l => l.ToString(System.Globalization.CultureInfo.CurrentCulture),
+        object v => v.ToString() ?? "-",
+    };
+}
