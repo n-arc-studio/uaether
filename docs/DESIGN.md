@@ -63,7 +63,7 @@
             │        └───────────────────────────────────────┘
             ▼
 ┌─────────────────────────────────────────────────────────────┐
-│                  uaether-core (.NET 9)                       │
+│                  uaether-core (.NET 10)                      │
 │                                                              │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐   │
 │  │ AddressSpace │  │  UaServer    │  │  ConfigStore     │   │
@@ -2258,7 +2258,7 @@ plugins/                                ← 顧客・パートナーが配置
 
 | 依存 | 用途 | ライセンス | 同梱形式 |
 |---|---|---|---|
-| .NET 9 Runtime | 実行基盤 | MIT / Apache 2.0 | 自己包含 or 共有 |
+| .NET 10 Runtime | 実行基盤 | MIT / Apache 2.0 | 自己包含 or 共有 |
 | OPCFoundation.NetStandard | UA サーバー / クライアント | MIT | NuGet |
 | NModbus (v4) | Modbus TCP / RTU | MIT | NuGet |
 | S7NetPlus (S7.Net) | Siemens S7comm | MIT | NuGet |
@@ -3702,8 +3702,8 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 
 開発を開始できる最小の骨格。**2026-12-19 完了**。
 
-- [x] `uaether.slnx` とプロジェクト骨格（net9.0、15 プロジェクト、参照関係）
-- [x] `Directory.Build.props`（TFM net9.0、`InvariantGlobalization=false` 固定、warnings-as-errors）
+- [x] `uaether.slnx` とプロジェクト骨格（net10.0、15 プロジェクト、参照関係）
+- [x] `Directory.Build.props`（TFM net10.0、`InvariantGlobalization=false` 固定、warnings-as-errors）
 - [x] **ライセンスポリシー適用**：`LICENSE`（Apache 2.0 本文）、`LICENSE_POLICY.md`、
       `THIRD-PARTY-NOTICES.md`、`docs/FORKS.md`
 - [x] CI のライセンス検査（`build/check-licenses.ps1` + `.github/workflows/ci.yml` の `license` ジョブ）

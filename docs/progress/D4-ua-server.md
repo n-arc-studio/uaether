@@ -1,6 +1,6 @@
 # タスク D4: OPC UA サーバーホスト
 
-状態: 🟡 初期実装済み（Object / Variable / Method 対応、残課題あり、2026-12-20）
+状態: 🟡 初期実装済み（Object / Variable / Method / Subscription・MonitoredItem 対応、残課題あり、2026-12-20）
 
 ## 調査結果（OPC UA SDK 1.5.378.210）
 
@@ -31,6 +31,18 @@
    - 方式 A（DESIGN §8.4.11）→ `IWritableDriver.WriteAsync` に `WriteValue`（`DataType` で変換）を書いて完了。`WriteTarget` が `Address` の代替になる
 9. Backend `CallMethodAsync` と Blazor ダッシュボードの「メソッド」表で GUI 実行可能（デモ: `ns=1;i=5100` 起動 / `ns=1;i=5101` 停止 → `RunState` が RUNNING / STOPPED に変化）
 
+10. `Subscription` / `MonitoredItem`（Issue #20）:
+    - `CreateMonitoredItems` / `DeleteMonitoredItems` の**複数形** override でドライバ購読を開始・解除
+      （単数形 `CreateMonitoredItem` / `DeleteMonitoredItem` は SDK 1.5.378 では呼ばれない）
+    - MonitoredItem が 1 つ以上の Variable のみドライバ `Subscribe` を開始、0 個で Dispose（→ §8.4.2「購読がない Variable はポーリングしない」）
+    - SamplingInterval ネゴシエーション: `variable.MinimumSamplingInterval = max(サーバー既定, DriverCapabilities.MinSamplingInterval)`。
+      SDK が `CustomNodeManager2.CreateMonitoredItem` でこの属性にクランプし、revised 値はクライアント側では `item.Status.SamplingInterval` に入る（`item.SamplingInterval` は要求値のまま）
+    - Deadband は Inbound Transform パイプライン（`<Deadband Abs|Percent>`）で実装。品質・タイムスタンプは `DataValue` 経由で伝播
+    - QueueSize / DiscardOldest は SDK 側キューに委譲。`DiscardOldest=false` は SDK 実装が「キュー満杯時に最後のキュー値を新値で上書き」するため最古は残り中間が間引かれる
+    - `MaxNotificationQueueSize` を `UaetherServerOptions` に追加し `ServerConfiguration` へ配線
+    - 新規 PKI 環境でサーバー自己証明書が未生成だと `Session.Create` が `BadUnexpectedError` になるため、
+      `config.ValidateAsync` 前に `CheckApplicationInstanceCertificatesAsync(false, null, ct)` を呼ぶ
+
 ## 残課題
 
 - `ObjectType`、`VariableType`、`DataType`、`ReferenceType` の NodeEntry は未対応（起動時に明示的にエラー）
@@ -42,7 +54,20 @@
 
 ## 検証結果
 
-- `dotnet build uaether.slnx --no-restore`: 警告 0・エラー 0
-- `dotnet test uaether.slnx --no-restore`: 全 89 件成功
+- `dotnet build uaether.slnx -c Release`: 警告 0・エラー 0
+- `dotnet test uaether.slnx -c Release`: 全 97 件成功（Drivers 47 / AddressSpace 20 / Server 25 / Transforms 5）
+  - Server.Tests の 25 件には `MonitoredItemIntegrationTests` 8 件（`Trait("Category","Integration")`）を含む:
+    subscribe→受信、Deadband abs / percent、Queue discard-oldest / keep-oldest、Sampling 交渉、Delete でドライバ購読解除、TransferSubscriptions
+- `pwsh build/check-licenses.ps1`: 29 依存で合格
 - Host を起動し、OPC UA TCP listener とデモドライバの起動を確認
 - ブラウザで [http://localhost:5000/](http://localhost:5000/) の「メソッド」表から 停止 / 起動 を実行し、結果 Good と `稼働状態` の STOPPED / RUNNING への切替を確認
+
+### 統合テストの落とし穴（`Integration` カテゴリ）
+
+- localhost ソケット + 約 60 秒かかるため `Trait("Category","Integration")` で区別。CI は既定で全カテゴリ実行する
+- **NamespaceIndex は 1 ではない**: `urn:uaether:config` を登録するため Sugar の `ns=1` はサーバー側で `ns=2` になる。
+  テストは `session.NamespaceUris.GetIndex(uri)` で動的解決する
+- **AttributeId**: Value は 13（11 は `ContainsNoLoops`）
+- **DeleteItemsAsync**: クライアント側で `RemoveItem()` 済みの項目だけが削除対象。`DeleteItemsAsync()` だけではサーバーに届かない
+- **TransferSubscriptions**: `Subscription.TransferAsync()` 直呼び出しはサーバーへ要求を出さない。`Session.TransferSubscriptionsAsync()` を使う。
+  SDK は匿名ユーザーの Transfer を Sign / SignAndEncrypt チャンネル以外で拒否するため、このテストだけ `useSecurity: true`

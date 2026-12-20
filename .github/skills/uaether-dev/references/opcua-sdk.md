@@ -25,6 +25,37 @@ dotnet add $probe package OPCFoundation.NetStandard.Opc.Ua
 - `OnReadValue` 等のイベントでドライバ値をバインドする
 - `FolderState` / `BaseObjectState` は **`Opc.Ua.Core` アセンブリ側**（Server アセンブリではない）
 
+## Subscription / MonitoredItem（#20 で確定）
+
+- **単数形フックは呼ばれない**: `CreateMonitoredItem` / `DeleteMonitoredItem` は `override` としてコンパイルは通るが
+  SDK 1.5.378.210 では一度も呼ばれない。実際に呼ばれるのは複数形:
+  ```csharp
+  public override void CreateMonitoredItems(
+      OperationContext context, uint subscriptionId, double publishingInterval,
+      TimestampsToReturn timestampsToReturn,
+      IList<MonitoredItemCreateRequest> itemsToCreate,
+      IList<ServiceResult> errors, IList<MonitoringFilterResult> filterErrors,
+      IList<IMonitoredItem> monitoredItems,
+      bool createDurable, MonitoredItemIdFactory monitoredItemIdFactory)
+
+  public override void DeleteMonitoredItems(
+      OperationContext context, IList<IMonitoredItem> monitoredItems,
+      IList<bool> processedItems,   // IList<NodeHandle> ではない
+      IList<ServiceResult> errors)
+  ```
+  アクセス修飾子は `public`（`protected` にすると CS0507）。base 呼び出し後も `monitoredItems[i]` / `errors[i]` が
+  `null` のことがあるため、要求側の `itemsToCreate[i].ItemToMonitor.NodeId` 基準で判定する。
+- **SamplingInterval の revised 値**: サーバーは `variable.MinimumSamplingInterval` 属性にクランプする
+  （`ServerConfiguration` ではない）。クライアント側で revised 値を読むには `item.Status.SamplingInterval`
+  （`item.SamplingInterval` は要求値のまま）。
+- **`DiscardOldest=false`**: SDK はキュー満杯時に「最後のキュー値を新値で上書き」する
+  （`DataChangeQueueHandler`）。最古は残り中間が間引かれる。古い値だけを保持する挙動にはならない。
+- **クライアント Delete**: `Subscription.DeleteItemsAsync()` は `RemoveItem()` 済みの項目だけを削除する。
+  `RemoveItem()` しないとサーバーに要求が届かない。
+- **クライアント Transfer**: `Subscription.TransferAsync()` 直呼び出しはサーバーへ TransferSubscriptions を
+  送らない。`Session.TransferSubscriptionsAsync()` を使う。SDK は匿名ユーザーの Transfer を
+  Sign / SignAndEncrypt チャンネル以外では `BadUserAccessDenied` で拒否する（SecurityPolicy None では不可）。
+
 ## Method ノード（はまった順）
 
 1. `MethodState.InputArguments` / `OutputArguments` は SDK の既定が **null**。

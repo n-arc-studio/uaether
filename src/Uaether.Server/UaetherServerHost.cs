@@ -70,11 +70,17 @@ public sealed class UaetherServerHost : IAsyncDisposable
                 CertificateType = ObjectTypeIds.RsaSha256ApplicationCertificateType,
             },
         };
-        var configuration = await application
+        var serverBuilder = application
             .Build(_options.ApplicationUri, _options.ProductUri)
             .AsServer(_options.BaseAddresses, [])
             .AddUnsecurePolicyNone(_options.EnableUnsecurePolicyNone)
-            .AddSignAndEncryptPolicies(_options.EnableSignAndEncryptPolicies)
+            .AddSignAndEncryptPolicies(_options.EnableSignAndEncryptPolicies);
+        if (_options.MaxNotificationQueueSize is { } queueSize)
+        {
+            serverBuilder.SetMaxNotificationQueueSize(queueSize);
+        }
+
+        var configuration = await serverBuilder
             .AddSecurityConfiguration(
                 certificates,
                 _options.PkiRootPath,
@@ -84,6 +90,10 @@ public sealed class UaetherServerHost : IAsyncDisposable
             .CreateAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        // PKI が空の新規インストールでは自己証明書が未作成のため、
+        // セッション確立時に CertificateValidator が NRE になる。先に生成する。
+        await application.CheckApplicationInstanceCertificatesAsync(false, null, cancellationToken)
+            .ConfigureAwait(false);
         await configuration.ValidateAsync(ApplicationType.Server, cancellationToken).ConfigureAwait(false);
         var server = new UaetherServer();
         server.AddNodeManager(_nodeManagerFactory);

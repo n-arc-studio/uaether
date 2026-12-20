@@ -21,7 +21,7 @@
 
 ## GitHub Actions の license ジョブ
 
-`dotnet-project-licenses` は **net7.0 で配布**されている。`setup-dotnet` で `9.0.x` だけ入れると
+`dotnet-project-licenses` は **net7.0 で配布**されている。`setup-dotnet` で `10.0.x` だけ入れると
 **ランタイム不在で license ジョブが失敗**する（実際に初回 CI が赤くなった）。
 
 修正済み: [.github/workflows/ci.yml](../../../../.github/workflows/ci.yml) の license ジョブに

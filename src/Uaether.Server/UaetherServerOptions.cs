@@ -31,6 +31,9 @@ public sealed class UaetherServerOptions
     /// <summary>既定のドライバサンプリング間隔。</summary>
     public TimeSpan DefaultSamplingInterval { get; set; } = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>MonitoredItem 1 個あたりの通知キュー上限。未設定なら SDK 既定。</summary>
+    public int? MaxNotificationQueueSize { get; set; }
+
     /// <summary>設定が有効か検証する。</summary>
     public void Validate()
     {
