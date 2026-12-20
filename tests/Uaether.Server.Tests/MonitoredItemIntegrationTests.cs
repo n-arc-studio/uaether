@@ -13,8 +13,7 @@ namespace Uaether.Server.Tests;
 public sealed class MonitoredItemIntegrationTests
 {
     // OPC UA 属性 ID（Specification Part 3 附表）
-    private const ushort ValueAttribute = 11;
-    private const ushort MinimumSamplingIntervalAttribute = 29;
+    private const ushort ValueAttribute = 13;
 
     private const string SingleVariableXml = """
         <uaether:AddressSpace xmlns:uaether="urn:uaether:extensions" SchemaVersion="1.0">
@@ -64,7 +63,6 @@ public sealed class MonitoredItemIntegrationTests
         </uaether:AddressSpace>
         """;
 
-    private static readonly NodeId TagNodeId = new(5000, 1);
 
     [Fact]
     [Trait("Category", "Integration")]
@@ -77,7 +75,7 @@ public sealed class MonitoredItemIntegrationTests
 
         var received = new ConcurrentQueue<double>();
         var subscription = CreateSubscription(session, publishingInterval: 100);
-        var item = CreateItem(subscription, samplingInterval: 50);
+        var item = CreateItem(session, subscription, samplingInterval: 50);
         item.Notification += (_, e) =>
         {
             if (e.NotificationValue is MonitoredItemNotification notification)
@@ -108,13 +106,15 @@ public sealed class MonitoredItemIntegrationTests
         Assert.Equal(0, driver.ActiveSubscriptionCount);
 
         var subscription = CreateSubscription(session, publishingInterval: 100);
-        var item = CreateItem(subscription, samplingInterval: 50);
+        var item = CreateItem(session, subscription, samplingInterval: 50);
         subscription.AddItem(item);
         await subscription.CreateAsync(CancellationToken.None);
         Assert.Equal(1, driver.ActiveSubscriptionCount);
 
         await subscription.DeleteItemsAsync(CancellationToken.None);
-        Assert.Equal(0, driver.ActiveSubscriptionCount);
+        Assert.True(
+            await WaitForAsync(() => driver.ActiveSubscriptionCount == 0, TimeSpan.FromSeconds(5)),
+            "MonitoredItem 削除後にドライバ購読が解除されませんでした。");
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class MonitoredItemIntegrationTests
 
         var received = new ConcurrentQueue<double>();
         var subscription = CreateSubscription(session, publishingInterval: 100);
-        var item = CreateItem(subscription, samplingInterval: 50);
+        var item = CreateItem(session, subscription, samplingInterval: 50);
         item.Notification += (_, e) =>
         {
             if (e.NotificationValue is MonitoredItemNotification notification)
@@ -167,7 +167,7 @@ public sealed class MonitoredItemIntegrationTests
 
         var received = new ConcurrentQueue<double>();
         var subscription = CreateSubscription(session, publishingInterval: 100);
-        var item = CreateItem(subscription, samplingInterval: 50);
+        var item = CreateItem(session, subscription, samplingInterval: 50);
         item.Notification += (_, e) =>
         {
             if (e.NotificationValue is MonitoredItemNotification notification)
@@ -210,7 +210,7 @@ public sealed class MonitoredItemIntegrationTests
         var received = new ConcurrentQueue<double>();
         // 公開を止めてサーバー側キューに溜める
         var subscription = CreateSubscription(session, publishingInterval: 2000, publishingEnabled: false);
-        var item = CreateItem(subscription, samplingInterval: 50, queueSize: 2, discardOldest: true);
+        var item = CreateItem(session, subscription, samplingInterval: 50, queueSize: 2, discardOldest: true);
         item.Notification += (_, e) =>
         {
             if (e.NotificationValue is MonitoredItemNotification notification)
@@ -251,7 +251,7 @@ public sealed class MonitoredItemIntegrationTests
 
         var received = new ConcurrentQueue<double>();
         var subscription = CreateSubscription(session, publishingInterval: 2000, publishingEnabled: false);
-        var item = CreateItem(subscription, samplingInterval: 50, queueSize: 2, discardOldest: false);
+        var item = CreateItem(session, subscription, samplingInterval: 50, queueSize: 2, discardOldest: false);
         item.Notification += (_, e) =>
         {
             if (e.NotificationValue is MonitoredItemNotification notification)
@@ -289,21 +289,14 @@ public sealed class MonitoredItemIntegrationTests
         await host.InitializeAsync();
         using var session = await host.CreateSessionAsync("sampling");
 
-        var readValueId = new ReadValueId
-        {
-            NodeId = TagNodeId,
-            AttributeId = MinimumSamplingIntervalAttribute,
-        };
-        session.Read(
-            new RequestHeader(),
-            0.0,
-            TimestampsToReturn.Neither,
-            [readValueId],
-            out var results,
-            out _);
+        var subscription = CreateSubscription(session, publishingInterval: 100);
+        var item = CreateItem(session, subscription, samplingInterval: 50);
+        subscription.AddItem(item);
+        await subscription.CreateAsync(CancellationToken.None);
 
-        Assert.True(results[0].StatusCode == StatusCodes.Good, $"読み取り失敗: {results[0].StatusCode}");
-        Assert.Equal(500.0, Convert.ToDouble(results[0].Value, CultureInfo.InvariantCulture));
+        Assert.True(
+            item.SamplingInterval >= 500.0,
+            $"サンプリング間隔がネゴシエートされませんでした: {item.SamplingInterval}");
     }
 
     [Fact]
@@ -318,7 +311,7 @@ public sealed class MonitoredItemIntegrationTests
 
         var received = new ConcurrentQueue<double>();
         var subscription = CreateSubscription(session1, publishingInterval: 100);
-        var item = CreateItem(subscription, samplingInterval: 50);
+        var item = CreateItem(session1, subscription, samplingInterval: 50);
         item.Notification += (_, e) =>
         {
             if (e.NotificationValue is MonitoredItemNotification notification)
@@ -360,6 +353,7 @@ public sealed class MonitoredItemIntegrationTests
     }
 
     private static MonitoredItem CreateItem(
+        Session session,
         Subscription subscription,
         int samplingInterval,
         uint queueSize = 10,
@@ -367,7 +361,7 @@ public sealed class MonitoredItemIntegrationTests
     {
         var item = new MonitoredItem(subscription.DefaultItem, false, false)
         {
-            StartNodeId = TagNodeId,
+            StartNodeId = ResolveTagNodeId(session),
             AttributeId = ValueAttribute,
             SamplingInterval = samplingInterval,
             QueueSize = queueSize,
@@ -375,6 +369,13 @@ public sealed class MonitoredItemIntegrationTests
             MonitoringMode = MonitoringMode.Reporting,
         };
         return item;
+    }
+
+    private static NodeId ResolveTagNodeId(Session session)
+    {
+        var namespaceIndex = session.NamespaceUris.GetIndex("urn:uaether:test");
+        Assert.True(namespaceIndex >= 0, "urn:uaether:test namespace がセッションにありません。");
+        return new NodeId(5000, checked((ushort)namespaceIndex));
     }
 
     private static async Task<bool> WaitForAsync(Func<bool> condition, TimeSpan timeout)

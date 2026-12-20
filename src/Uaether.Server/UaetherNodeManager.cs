@@ -385,8 +385,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
 
     /// <inheritdoc />
     /// <remarks>
-    /// SDK 1.5.x は単数形の <c>CreateMonitoredItem</c> を呼ばないため、
-    /// 複数形フックで購読の有無を受け取り、ドライバ購読の開始/停止を行う。
+    /// 作成された要求ごとにドライバ購読を開始し、同一ノードへの重複購読を避ける。
     /// </remarks>
     public override void CreateMonitoredItems(
         OperationContext context,
@@ -412,19 +411,12 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             createDurable,
             monitoredItemIdFactory);
 
-        // base は out-list を埋めないため、要求側の NodeId を基準に判定する。
         for (var i = 0; i < itemsToCreate.Count; i++)
         {
-            var error = i < errors.Count ? errors[i] : null;
-            if (ServiceResult.IsBad(error))
-            {
-                continue;
-            }
-
             var nodeId = itemsToCreate[i].ItemToMonitor.NodeId;
-            if (!_bindings.TryGetValue(nodeId, out var binding))
+            var error = i < errors.Count ? errors[i] : null;
+            if (ServiceResult.IsBad(error) || !_bindings.TryGetValue(nodeId, out var binding))
             {
-                MonitoredItemHookLog(_logger, "Create:no-binding", nodeId.ToString(), null);
                 continue;
             }
 
@@ -432,6 +424,59 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             {
                 binding.ActiveMonitoredItemCount++;
                 EnsureDriverSubscription(binding);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnMonitoredItemDeleted(
+        ServerSystemContext context,
+        NodeHandle handle,
+        ISampledDataChangeMonitoredItem monitoredItem)
+    {
+        base.OnMonitoredItemDeleted(context, handle, monitoredItem);
+
+        if (handle.NodeId is not { } nodeId ||
+            !_bindings.TryGetValue(nodeId, out var binding))
+        {
+            return;
+        }
+
+        lock (binding.DriverSync)
+        {
+            binding.ActiveMonitoredItemCount = Math.Max(0, binding.ActiveMonitoredItemCount - 1);
+            if (binding.ActiveMonitoredItemCount == 0)
+            {
+                binding.DriverSubscription?.Dispose();
+                binding.DriverSubscription = null;
+                binding.PushActive = false;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnDeleteMonitoredItemsComplete(
+        ServerSystemContext context,
+        IList<IMonitoredItem> monitoredItems)
+    {
+        base.OnDeleteMonitoredItemsComplete(context, monitoredItems);
+
+        foreach (var item in monitoredItems)
+        {
+            if (item is null || !_bindings.TryGetValue(item.NodeId, out var binding))
+            {
+                continue;
+            }
+
+            lock (binding.DriverSync)
+            {
+                binding.ActiveMonitoredItemCount = Math.Max(0, binding.ActiveMonitoredItemCount - 1);
+                if (binding.ActiveMonitoredItemCount == 0)
+                {
+                    binding.DriverSubscription?.Dispose();
+                    binding.DriverSubscription = null;
+                    binding.PushActive = false;
+                }
             }
         }
     }
