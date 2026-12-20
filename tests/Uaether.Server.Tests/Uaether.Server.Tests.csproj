@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <!-- OPC UA SDK の非同期移行推奨�E�ES0618�E�。テスト足場では従来 API を使ぁE-->
+    <!-- OPC UA SDK の非同期移行推奨（CS0618）。テスト足場では従来 API を使う -->
     <NoWarn>$(NoWarn);CS0618</NoWarn>
   </PropertyGroup>
 

@@ -97,12 +97,15 @@ function Resolve-FileLicense {
 
 New-Item -ItemType Directory -Path (Split-Path $Output -Parent) -Force | Out-Null
 
+# 前回の実行で残った出力を消す。残しているとツールが失敗しても成功と誤判定する
+Remove-Item $Output -Force -ErrorAction SilentlyContinue
+
 Write-Host "Resolving package licenses ..."
 dotnet tool restore | Out-Null
-dotnet project-licenses --input . --json --outfile $Output | Out-Null
+dotnet project-licenses --input . --json --outfile $Output
 
 if (-not (Test-Path $Output)) {
-    Write-Error "license 出力が生成されませんでした: $Output"
+    Write-Error "license 出力が生成されませんでした: $Output（dotnet project-licenses が失敗しています。csproj の XML / エンコーディングを確認してください）"
     exit 1
 }
 
