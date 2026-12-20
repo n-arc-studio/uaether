@@ -8,7 +8,7 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 ## タスク一覧
 
 | ID | タスク | 状態 | 詳細 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | A | 新規 NuGet 依存のライセンス宣言 | ✅ 完了 | [progress/A-licenses.md](progress/A-licenses.md) |
 | B | 設計書 §16 の未決事項 | 🟡 判断済み・ドキュメント反映待ち | [progress/B-design-decisions.md](progress/B-design-decisions.md) |
 | C | NodeSet2 エクスポートの XSD 検証 | ⏳ 未着手（方針確定） | [progress/C-nodeset-xsd.md](progress/C-nodeset-xsd.md) |
@@ -32,13 +32,53 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 
 ## 次に取り組む順
 
-残課題は GitHub Issues（n-arc-studio/uaether #1〜#17）に起票済み。
+残課題は GitHub Issues（n-arc-studio/uaether #1〜#40）に起票済み。
 ラベルは領域別（`uaether:ua-server` / `web-ui` / `grpc` / `test` / `config` / `docs` / `security`）
 と優先度（`priority:high` / `medium` / `low`）。
 
-1. **D4 の残課題** ObjectType / VariableType 等の公開（#1）と NodeIdMap 永続化（#5）
-2. **D8 の残課題** ノード追加（Add）UI と Undo/Redo（#6）
-3. **B** DESIGN.md / THIRD-PARTY-NOTICES への判断・依存の反映（#17）
-4. **D6** appsettings スキーマ（#12）
-5. **C** NodeSet2 公式 XSD 検証テスト（#13）
-6. **D7** 統合テスト（Phase 1 出口条件）（#14）
+### Issue と DESIGN.md の対応表
+
+DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 棚卸しで追加起票）。
+
+| Phase | 内容 | Issue |
+| --- | --- | --- |
+| Phase 1 | NodeSet2 内部表現化 / 糖衣⇄NodeSet2 往復 | #18 |
+| Phase 1 | 構造体型の基礎（IBinaryLayout / エンディアン / モード A） | #19 |
+| Phase 1 | Subscription / MonitoredItem（Sampling / Deadband / Queue / Transfer） | #20 |
+| Phase 1 | Method / ObjectType / NodeIdMap 永続化 | #1, #5 |
+| Phase 2 | Godot 4 クライアント（PoC ゲート、ISceneHost、glTF） | #34 |
+| Phase 2 | 変換エディタ / パイプラインフォーム編集 | #7 |
+| Phase 2 | 多言語基盤（i18n / RTL / UA SupportedLocales） | #33 |
+| Phase 3 | プロトコル拡充（S7comm / MC / FINS / EtherNet-IP / RTU+IBus / UA Client） | #25 |
+| Phase 4 | Event 型 / EventFilter / Retain / Alarm & Condition | #21 |
+| Phase 4 | IHistoryStore（SQLite）+ HistoryRead | #22 |
+| Phase 4 | コンパニオンモデル対応（§4.7） | #23 |
+| Phase 4 | FileNode / IFileTransferDriver | #24 |
+| Phase 5 | OPC UA Call / 方式 A・B（方式 A 実装済み） | #2（方式 C 含む） |
+| Phase 6 | スクリプトエンジン / スクリプトドライバ / `<Script>` / サンドボックス | #26 |
+| Phase 7 | OTA（UpdateAgent / A/B / 署名検証） | #27 |
+| Phase 8 | 自己診断（ServerStatus / /healthz / /metrics / Backpressure） | #28 |
+| Phase 8 | 時刻同期（NTP / 二重タイムスタンプ / UTC） | #29 |
+| Phase 8 | バックアップ / リストア / DR | #30 |
+| Phase 8 | 規制対応（21 CFR Part 11 / IWA-10） | #31 |
+| Phase 8 | 権限モデル / 秘密情報 / 証明書ライフサイクル | #32 |
+| Phase 8 | uaether-cli 各サブコマンド | #35 |
+| Phase 8 | HMI 運用要件（kiosk / レポート / ライセンス認証） | #39 |
+| Phase 9 | Fleet Manager 統合管理（§5.6） | #36 |
+| Phase 10 | ノースバウンド（WAL / MQTT / Kafka 等） | #37 |
+| Phase 10 | リバース接続（§8.4.13） | #38 |
+| 非機能 | 負荷検証 / HIL / 容量計算ツール（§13） | #40 |
+| 横断 | gRPC 残（WatchProgress / UaetherError / Import 形式） | #9, #10, #11 |
+| 横断 | Web UI 残（Add UI / Undo/Redo / Babylon.js） | #6, #8 |
+| 横断 | 監査ログ基盤 / TLS | #3, #16 |
+| 横断 | D6 appsettings スキーマ / C XSD 検証 / D7 統合テスト | #12, #13, #14 |
+| 横断 | Core.Tests 警告解消 / B 設計判断反映 | #15, #17 |
+
+### 当面の着手順（Phase 1 完了が最優先）
+
+1. **#20** Subscription / MonitoredItem（Phase 1 完了条件に直結）
+2. **#18** NodeSet2 内部表現化（§4.1 の基本方針）
+3. **#19** 構造体型の基礎
+4. **#1** ObjectType / VariableType 等の公開
+5. **#6** ノード追加（Add）UI と Undo/Redo
+6. **#14** 統合テスト（Phase 1 出口条件）
