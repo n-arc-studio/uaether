@@ -5,6 +5,10 @@
     <ProjectReference Include="..\Uaether.Transforms\Uaether.Transforms.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Uaether.AddressSpace.Tests" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

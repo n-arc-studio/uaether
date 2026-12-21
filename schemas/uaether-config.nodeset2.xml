@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  uaether 固有の型宣言（urn:uaether:config）（→ docs/DESIGN.md §4.1.1）
+
+  uaether 固有の設定（ドライバ割当・変換パイプライン・外部配信・3D シーン等）は、
+  アドレス空間上では urn:uaether:config 名前空間の Property 変数として表現される。
+  本ファイルはその型宣言であり、NodeSet2（→ §4.1）として同梱する。
+
+  実装対応:
+    - ux:ConfigJsonType   : ux:Config Property の値の型（JSON 文字列、String のサブタイプ）
+    - ux:ConfigPropertyType : 各ノードに添付する設定コンテナ Property の VariableType
+    - ux:ConfigType       : 設定コンテナの Object 表現（将来の Browse 対応用）
+-->
+<UANodeSet xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:ua="http://opcfoundation.org/UA/"
+           xmlns:ux="urn:uaether:config"
+           xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+
+  <NamespaceUris>
+    <Uri>http://opcfoundation.org/UA/</Uri>
+    <Uri>urn:uaether:config</Uri>
+  </NamespaceUris>
+
+  <!-- ============ DataType: ux:ConfigJsonType（String のサブタイプ） ============ -->
+  <UADataType NodeId="ns=2;i=1000" BrowseName="2:ConfigJsonType">
+    <DisplayName>ConfigJsonType</DisplayName>
+    <Description>uaether 固有設定を保持する JSON 文字列の型（→ §4.1.1）。</Description>
+    <References>
+      <Reference ReferenceType="HasSuperType">i=13</Reference>
+    </References>
+  </UADataType>
+
+  <!-- ============ VariableType: ux:ConfigPropertyType ============ -->
+  <UAVariableType NodeId="ns=2;i=1001" BrowseName="2:ConfigPropertyType"
+                  DataType="ns=2;i=1000" ValueRank="-1" Abstract="false">
+    <DisplayName>ConfigPropertyType</DisplayName>
+    <Description>ノードに添付する uaether 固有設定コンテナ（BrowseName "Config"）の VariableType。</Description>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=63</Reference>
+    </References>
+  </UAVariableType>
+
+  <!-- ============ ObjectType: ux:ConfigType ============ -->
+  <UAObjectType NodeId="ns=2;i=1002" BrowseName="2:ConfigType">
+    <DisplayName>ConfigType</DisplayName>
+    <Description>uaether 固有設定を Object として公開する場合の型（将来拡張用、→ §4.1.1）。</Description>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference>
+    </References>
+  </UAObjectType>
+
+</UANodeSet>

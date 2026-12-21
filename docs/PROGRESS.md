@@ -26,7 +26,8 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 
 - TFM: net10.0（LTS）へ更新済み（`Directory.Build.props` 一元化 / CI `10.0.x`）
 - ビルド: `dotnet build uaether.slnx` 警告 0・エラー 0
-- テスト: 97 件成功（Drivers 47 / AddressSpace 20 / Server 25 / Transforms 5）。
+- テスト: 101 件成功（Drivers 47 / AddressSpace 24 / Server 25 / Transforms 5）。
+  AddressSpace の 24 件には NodeSet2 エクスポート／ロードと糖衣⇄NodeSet2 往復テスト 4 件（`Trait("Category","NodeSet2")`、→ Issue #18）を含む。
   Server.Tests の 25 件には `MonitoredItemIntegrationTests` 8 件（`Trait("Category","Integration")`、約 60 秒）を含む。
   Subscription / MonitoredItem（#20）の subscribe・Deadband・Queue・Sampling 交渉・Delete・Transfer がすべて green
 - ライセンス: `pwsh build/check-licenses.ps1` 29 依存で合格
@@ -80,7 +81,7 @@ DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 
 ### 当面の着手順（Phase 1 完了が最優先）
 
 1. **#20** Subscription / MonitoredItem（Phase 1 完了条件に直結）
-2. **#18** NodeSet2 内部表現化（§4.1 の基本方針）
+2. **#18** NodeSet2 内部表現化（§4.1 の基本方針）→ ✅ 完了（[progress/18-nodeset2-internal.md](progress/18-nodeset2-internal.md)）
 3. **#19** 構造体型の基礎
 4. **#1** ObjectType / VariableType 等の公開
 5. **#6** ノード追加（Add）UI と Undo/Redo

@@ -16,6 +16,12 @@ public sealed class NodeIdMap
     private uint _nextUserNumericId = NodeIdRanges.UserFirst;
     private uint _nextManufacturerNamespaceIndex = NodeIdRanges.ManufacturerFirstNamespaceIndex;
 
+    /// <summary>
+    /// 製品予約領域（ns=1;i=1..4999）へのユーザー宣言を拒否するか（→ §4.1.3）。
+    /// 既定 true。移行ツールやテストで予約 NodeId を扱う場合のみ false にする。
+    /// </summary>
+    public bool EnforceReservedRanges { get; init; } = true;
+
     /// <summary>登録済みエントリ数。</summary>
     public int Count => _idByPath.Count;
 
@@ -69,7 +75,8 @@ public sealed class NodeIdMap
             throw new AddressSpaceException($"NodeId {preferred} は他の BrowsePath に割り当て済み（→ §4.1.3 衝突）");
         }
 
-        if (preferred.NamespaceIndex == NodeIdRanges.PrimaryNamespaceIndex &&
+        if (EnforceReservedRanges &&
+            preferred.NamespaceIndex == NodeIdRanges.PrimaryNamespaceIndex &&
             preferred.IdType == NodeIdType.Numeric &&
             NodeIdRanges.IsProductReserved(preferred.NumericId))
         {

@@ -22,6 +22,9 @@ public sealed class NamespaceTable
     /// <summary>登録済み名前空間数。</summary>
     public int Count => _uris.Count;
 
+    /// <summary>登録順の全名前空間 URI（index 昇順）。</summary>
+    public IReadOnlyList<string> Uris => _uris;
+
     /// <summary>
     /// 名前空間を登録し、インデックスを返す。既存 URI は同じインデックスを返す（冪等）。
     /// </summary>
