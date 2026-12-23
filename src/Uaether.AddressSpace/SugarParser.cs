@@ -85,7 +85,7 @@ public sealed class SugarParser
         });
     }
 
-    private static StructureTypeDeclaration ParseStructureType(XElement e) => new()
+    private StructureTypeDeclaration ParseStructureType(XElement e) => new()
     {
         Name = (string)e.Attribute("Name")!,
         BaseType = (string?)e.Attribute("BaseType"),
@@ -93,7 +93,7 @@ public sealed class SugarParser
         ArrayDimensions = ParseArrayDimensions(e),
         DefaultEncoding = (string?)e.Attribute("DefaultEncoding") ?? "Binary",
         Version = (string?)e.Attribute("Version"),
-        Fields = e.Elements("Field").Select(f => new StructureFieldDeclaration(
+        Fields = e.Elements(_ns + "Field").Select(f => new StructureFieldDeclaration(
             (string)f.Attribute("Name")!,
             (string)f.Attribute("DataType")!,
             ParseValueRank(f),
@@ -101,10 +101,10 @@ public sealed class SugarParser
             (string?)f.Attribute("Description"))).ToList(),
     };
 
-    private static EnumTypeDeclaration ParseEnumType(XElement e) => new()
+    private EnumTypeDeclaration ParseEnumType(XElement e) => new()
     {
         Name = (string)e.Attribute("Name")!,
-        Fields = e.Elements("EnumField").Select(f => new EnumFieldDeclaration(
+        Fields = e.Elements(_ns + "EnumField").Select(f => new EnumFieldDeclaration(
             (string)f.Attribute("Name")!,
             (long)f.Attribute("Value")!,
             (string?)f.Attribute("DisplayName"))).ToList(),
