@@ -1,6 +1,6 @@
 # uaether 実装進捗
 
-最終更新: 2026-12-20
+最終更新: 2026-12-24
 
 Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/` 配下の個別ファイルに記載する。
 設計の根拠は [DESIGN.md](DESIGN.md)、ライセンス方針は [LICENSE_POLICY.md](../LICENSE_POLICY.md)。
@@ -26,11 +26,13 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 
 - TFM: net10.0（LTS）へ更新済み（`Directory.Build.props` 一元化 / CI `10.0.x`）
 - ビルド: `dotnet build uaether.slnx` 警告 0・エラー 0
-- テスト: 101 件成功（Drivers 47 / AddressSpace 24 / Server 25 / Transforms 5）。
-  AddressSpace の 24 件には NodeSet2 エクスポート／ロードと糖衣⇄NodeSet2 往復テスト 4 件（`Trait("Category","NodeSet2")`、→ Issue #18）を含む。
-  Server.Tests の 25 件には `MonitoredItemIntegrationTests` 8 件（`Trait("Category","Integration")`、約 60 秒）を含む。
+- テスト: 224 件成功（Core 66 / AddressSpace 54 / Drivers 47 / Server 52 / Transforms 5）。
+  AddressSpace の 54 件には NodeSet2 エクスポート／ロードと糖衣⇄NodeSet2 往復テスト 4 件（`Trait("Category","NodeSet2")`、→ Issue #18）と
+  `StructureLayoutCompilerTests`（宣言→レイアウト解決、→ Issue #19）を含む。
+  Server.Tests の 52 件には `MonitoredItemIntegrationTests` 8 件（`Trait("Category","Integration")`、約 60 秒）と
+  `StructureValueCodecTests` 27 件（単一ノードモード A の読み書き・エンディアン 5 種違い含む、→ Issue #19）を含む。
   Subscription / MonitoredItem（#20）の subscribe・Deadband・Queue・Sampling 交渉・Delete・Transfer がすべて green
-- ライセンス: `pwsh build/check-licenses.ps1` 29 依存で合格
+- ライセンス: `pwsh build/check-licenses.ps1` 30 依存で合格
 - GUI: `dotnet run --project src/Uaether.Host` → `http://localhost:5000` で
   ダッシュボード（ライブ値・メソッド実行）・デバイス接続切替・アドレス空間 XML 編集／適用を確認済み
 
@@ -82,7 +84,7 @@ DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 
 
 1. **#20** Subscription / MonitoredItem（Phase 1 完了条件に直結）
 2. **#18** NodeSet2 内部表現化（§4.1 の基本方針）→ ✅ 完了（[progress/18-nodeset2-internal.md](progress/18-nodeset2-internal.md)）
-3. **#19** 構造体型の基礎
+3. **#19** 構造体型の基礎 → ✅ 完了（[progress/19-binary-layout.md](progress/19-binary-layout.md)）
 4. **#1** ObjectType / VariableType 等の公開
 5. **#6** ノード追加（Add）UI と Undo/Redo
 6. **#14** 統合テスト（Phase 1 出口条件）
