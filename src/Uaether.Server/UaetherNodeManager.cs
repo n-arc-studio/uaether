@@ -358,13 +358,22 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             RegisterType = declaration.RegisterType,
             DataType = declaration.DataType ?? entry.DataType,
             ByteOrder = declaration.ByteOrder,
+            Layout = declaration.Layout,
+            Decode = declaration.Decode,
+            Packing = declaration.Packing,
             ElementStride = declaration.ElementStride,
             CountAddress = declaration.CountAddress,
             WriteAddress = declaration.WriteTarget,
         };
         var inboundPipelines = GetPipelines(entry, TransformDirection.Inbound);
         var outboundPipelines = GetPipelines(entry, TransformDirection.Outbound);
-        var binding = new VariableBinding(entry, variable, registration.Driver, mapping, inboundPipelines, outboundPipelines);
+        var structure = StructureValueCodec.TryCreate(
+            _model,
+            declaration.Decode ?? entry.DataType,
+            declaration.ByteOrder,
+            declaration.Packing);
+        var binding = new VariableBinding(
+            entry, variable, registration.Driver, mapping, inboundPipelines, outboundPipelines, structure);
         variable.Handle = binding;
         _bindings[variable.NodeId] = binding;
 
@@ -639,10 +648,30 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             return StatusCodes.BadTypeMismatch;
         }
 
+        // 書き込みはスカラー値と単一ノードモード A の構造体値のみ（→ §4.5.3 B/C は未実装）。
+        // 構造体値はパイプライン前に 1 ブロックのバイト列へエンコードする（部分書き込みなし、→ §4.5.4）。
+        object driverValue = value;
+        if (value is StructureValue)
+        {
+            if (binding.Structure is null)
+            {
+                return StatusCodes.BadTypeMismatch;
+            }
+
+            try
+            {
+                driverValue = binding.Structure.Encode(value);
+            }
+            catch (Exception exception) when (exception is ArgumentException or ArgumentNullException)
+            {
+                return StatusCodes.BadTypeMismatch;
+            }
+        }
+
         var transformed = ApplyPipelines(
             binding.Entry,
             binding.OutboundPipelines,
-            value,
+            driverValue,
             Uaether.Core.StatusCode.Good);
         if (!transformed.StatusCode.IsUsable)
         {
@@ -666,12 +695,14 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         Uaether.Core.DataValue rawValue,
         bool notify = true)
     {
+        // 構造体ノード（モード A）: raw bytes → StructureValue をパイプライン前にデコードする（→ §4.5.4）。
+        var decoded = binding.Structure is { } codec ? codec.Decode(rawValue) : rawValue;
         var transformed = ApplyPipelines(
             binding.Entry,
             binding.InboundPipelines,
-            rawValue.Value,
-            rawValue.StatusCode,
-            rawValue.SourceTimestamp);
+            decoded.Value,
+            decoded.StatusCode,
+            decoded.SourceTimestamp);
         SetVariableValue(binding, transformed, notify);
     }
 
@@ -857,7 +888,8 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         IDriver driver,
         NodeMapping mapping,
         CompiledTransformPipeline[] inboundPipelines,
-        CompiledTransformPipeline[] outboundPipelines)
+        CompiledTransformPipeline[] outboundPipelines,
+        StructureValueCodec? structure)
     {
         public readonly object Sync = new();
         public readonly NodeEntry Entry = entry;
@@ -866,6 +898,9 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         public readonly NodeMapping Mapping = mapping;
         public readonly CompiledTransformPipeline[] InboundPipelines = inboundPipelines;
         public readonly CompiledTransformPipeline[] OutboundPipelines = outboundPipelines;
+
+        /// <summary>単一ノードモード A の構造体Codec。スカラーノードは null（→ §4.5.3 A）。</summary>
+        public readonly StructureValueCodec? Structure = structure;
         public readonly object ReadSync = new();
         public readonly object DriverSync = new();
         public object? LastUsableValue;

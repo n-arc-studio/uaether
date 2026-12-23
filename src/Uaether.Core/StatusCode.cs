@@ -67,6 +67,9 @@ public readonly struct StatusCode : IEquatable<StatusCode>
     /// <summary>Bad_TypeMismatch (116)。<c>Cast</c> 失敗時に使う（→ §4.6.3）。</summary>
     public static readonly StatusCode BadTypeMismatch = Bad(116);
 
+    /// <summary>Bad_DecodingError (7)。構造体レイアウトのデコード失敗時に使う（→ §4.5.4）。</summary>
+    public static readonly StatusCode BadDecodingError = Bad(7);
+
     /// <summary>Bad_NoData (155)。</summary>
     public static readonly StatusCode BadNoData = Bad(155);
 

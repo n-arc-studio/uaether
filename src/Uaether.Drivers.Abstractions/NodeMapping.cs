@@ -26,6 +26,21 @@ public sealed record NodeMapping
     /// <summary>バイトオーダー（<c>BigEndian</c> / <c>LittleEndian</c> / <c>Mixed</c>、→ §4.5.4）。</summary>
     public string? ByteOrder { get; init; }
 
+    /// <summary>
+    /// ドライバ側の構造体レイアウト識別子（S7 の DB 定義、MC のデバイスブロック等、→ §4.5.4）。
+    /// 構造体ノードのみ設定する。
+    /// </summary>
+    public string? Layout { get; init; }
+
+    /// <summary>
+    /// デコード先の uaether 構造体型名（<c>uaether:RecipeType</c> 等、→ §4.5.4）。
+    /// 構造体ノードのみ設定する。
+    /// </summary>
+    public string? Decode { get; init; }
+
+    /// <summary>メンバアライメント（<c>None</c> / <c>Natural</c> / <c>Packed</c>、→ §4.5.4）。</summary>
+    public string? Packing { get; init; }
+
     /// <summary>スレーブ（ユニット）番号。</summary>
     public byte UnitId { get; init; } = 1;
 

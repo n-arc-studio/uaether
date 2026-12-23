@@ -30,6 +30,7 @@ internal static class WellKnownNames
 
         Add(nameof(StatusCode.BadInternalError), StatusCodeSeverity.Bad, 2);
         Add(nameof(StatusCode.BadCommunicationError), StatusCodeSeverity.Bad, 5);
+        Add(nameof(StatusCode.BadDecodingError), StatusCodeSeverity.Bad, 7);
         Add(nameof(StatusCode.BadTimeout), StatusCodeSeverity.Bad, 10);
         Add(nameof(StatusCode.BadServerNotConnected), StatusCodeSeverity.Bad, 13);
         Add(nameof(StatusCode.BadTooManyOperations), StatusCodeSeverity.Bad, 16);
