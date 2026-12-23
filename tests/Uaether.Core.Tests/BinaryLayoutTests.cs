@@ -350,6 +350,462 @@ public sealed class BinaryLayoutTests
         }));
     }
 
+    [Fact]
+    public void RoundTrip_NestedStructure_AllByteOrders_Succeeds()
+    {
+        foreach (var order in Enum.GetValues<ByteOrder>())
+        {
+            var layout = CreateNestedLayout(order);
+            var source = CreateNestedValue(7, -1234, 3.5);
+            byte[] buffer = new byte[layout.SizeOf];
+
+            var written = layout.Encode(source, buffer);
+            var result = layout.Decode(buffer);
+
+            Assert.Equal(layout.SizeOf, written);
+            Assert.True(result.IsSuccessful, $"{order}: {result.Error}");
+            Assert.Equal(source, result.Value);
+        }
+    }
+
+    [Fact]
+    public void Decode_NestedStructureWithOwnByteOrder_ReturnsValues()
+    {
+        // 外側 LittleEndian・内側 BigEndian。Inner.Value (Int32, BE) = 0x01020304 → 01 02 03 04。
+        var layout = BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "OuterLE",
+            ByteOrder = ByteOrder.LittleEndian,
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "Head", FieldType = LayoutFieldType.Byte },
+                new LayoutFieldDefinition
+                {
+                    Name = "Inner",
+                    FieldType = LayoutFieldType.Structure,
+                    Nested = new StructureLayoutDefinition
+                    {
+                        Name = "InnerBE",
+                        ByteOrder = ByteOrder.BigEndian,
+                        Fields = [new LayoutFieldDefinition { Name = "Value", FieldType = LayoutFieldType.Int32 }],
+                    },
+                },
+            ],
+        });
+        byte[] bytes = [0x01, 0x01, 0x02, 0x03, 0x04];
+
+        var result = layout.Decode(bytes);
+
+        Assert.True(result.IsSuccessful);
+        var value = Assert.IsType<StructureValue>(result.Value);
+        var inner = Assert.IsType<StructureValue>(value["Inner"]);
+        Assert.Equal(0x01020304, inner["Value"]);
+    }
+
+    [Fact]
+    public void RoundTrip_ScalarFixedArray_Succeeds()
+    {
+        var layout = BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "IntArray",
+            ByteOrder = ByteOrder.LittleEndian,
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "Values", FieldType = LayoutFieldType.Int32, ArrayLength = 3 },
+            ],
+        });
+        Assert.Equal(12, layout.SizeOf);
+        var source = CreateSingleValue("Values", new object[] { 1, -2, 300 });
+        byte[] buffer = new byte[layout.SizeOf];
+
+        var written = layout.Encode(source, buffer);
+        var result = layout.Decode(buffer);
+
+        Assert.Equal(12, written);
+        Assert.True(result.IsSuccessful);
+        Assert.Equal(source, result.Value);
+    }
+
+    [Fact]
+    public void RoundTrip_MultiDimensionalArray_FlattensRowMajor()
+    {
+        // 3×4 の多次元配列は ArrayLength=12 のフラット配列として並ぶ（row-major）。
+        var layout = BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "Matrix",
+            ByteOrder = ByteOrder.LittleEndian,
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "Cells", FieldType = LayoutFieldType.Int32, ArrayLength = 12 },
+            ],
+        });
+        var matrix = new int[3, 4];
+        for (var r = 0; r < 3; r++)
+        {
+            for (var c = 0; c < 4; c++)
+            {
+                matrix[r, c] = r * 10 + c;
+            }
+        }
+
+        var source = CreateSingleValue("Cells", matrix);
+        byte[] buffer = new byte[layout.SizeOf];
+        layout.Encode(source, buffer);
+        var result = layout.Decode(buffer);
+
+        Assert.True(result.IsSuccessful);
+        var decoded = Assert.IsType<object[]>(((StructureValue)result.Value!)["Cells"]);
+        Assert.Equal(12, decoded.Length);
+        Assert.Equal(0, decoded[0]);
+        Assert.Equal(3, decoded[3]);
+        Assert.Equal(10, decoded[4]);
+        Assert.Equal(23, decoded[11]);
+    }
+
+    [Fact]
+    public void RoundTrip_StructureArray_Succeeds()
+    {
+        var layout = BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "PointArray",
+            ByteOrder = ByteOrder.LittleEndian,
+            Fields =
+            [
+                new LayoutFieldDefinition
+                {
+                    Name = "Points",
+                    FieldType = LayoutFieldType.Structure,
+                    ArrayLength = 2,
+                    Nested = new StructureLayoutDefinition
+                    {
+                        Name = "Point",
+                        Fields =
+                        [
+                            new LayoutFieldDefinition { Name = "X", FieldType = LayoutFieldType.Int16 },
+                            new LayoutFieldDefinition { Name = "Y", FieldType = LayoutFieldType.Int16 },
+                        ],
+                    },
+                },
+            ],
+        });
+        Assert.Equal(8, layout.SizeOf);
+        var point0 = CreatePointValue(1, 2);
+        var point1 = CreatePointValue(-3, 4);
+        var source = CreateSingleValue("Points", new object[] { point0, point1 });
+        byte[] buffer = new byte[layout.SizeOf];
+
+        var written = layout.Encode(source, buffer);
+        var result = layout.Decode(buffer);
+
+        Assert.Equal(8, written);
+        Assert.True(result.IsSuccessful);
+        Assert.Equal(source, result.Value);
+    }
+
+    [Fact]
+    public void Encode_FixedArrayWrongLength_ThrowsArgumentException()
+    {
+        var layout = BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "IntArray",
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "Values", FieldType = LayoutFieldType.Int32, ArrayLength = 3 },
+            ],
+        });
+        var wrong = CreateSingleValue("Values", new object[] { 1, 2 });
+        byte[] buffer = new byte[layout.SizeOf];
+
+        Assert.Throws<ArgumentException>(() => layout.Encode(wrong, buffer));
+    }
+
+    [Fact]
+    public void Create_SelfReferencingStructure_ThrowsArgumentException()
+    {
+        var fields = new List<LayoutFieldDefinition>();
+        var definition = new StructureLayoutDefinition { Name = "Self", Fields = fields };
+        fields.Add(new LayoutFieldDefinition { Name = "Me", FieldType = LayoutFieldType.Structure, Nested = definition });
+
+        Assert.Throws<ArgumentException>(() => BinaryLayout.Create(definition));
+    }
+
+    [Fact]
+    public void Create_IndirectCycle_ThrowsArgumentException()
+    {
+        var bFields = new List<LayoutFieldDefinition>();
+        var b = new StructureLayoutDefinition { Name = "B", Fields = bFields };
+        var a = new StructureLayoutDefinition
+        {
+            Name = "A",
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "Child", FieldType = LayoutFieldType.Structure, Nested = b },
+            ],
+        };
+        bFields.Add(new LayoutFieldDefinition { Name = "Parent", FieldType = LayoutFieldType.Structure, Nested = a });
+
+        Assert.Throws<ArgumentException>(() => BinaryLayout.Create(a));
+    }
+
+    [Fact]
+    public void Create_NestingDepthAtLimit_Succeeds()
+    {
+        // 各レベルは 1 バイトの内部構造体をラップするだけなので SizeOf は常に 1。
+        var layout = BinaryLayout.Create(CreateChainLayout(8));
+
+        Assert.Equal(1, layout.SizeOf);
+    }
+
+    [Fact]
+    public void Create_NestingDepthExceedsLimit_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(() => BinaryLayout.Create(CreateChainLayout(9)));
+    }
+
+    [Fact]
+    public void Create_FieldCountExceedsLimit_ThrowsArgumentException()
+    {
+        var fields = new List<LayoutFieldDefinition>();
+        for (var i = 0; i < 257; i++)
+        {
+            fields.Add(new LayoutFieldDefinition { Name = $"F{i}", FieldType = LayoutFieldType.Byte });
+        }
+
+        Assert.Throws<ArgumentException>(() => BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "TooManyFields",
+            Fields = fields,
+        }));
+    }
+
+    [Fact]
+    public void Create_ArrayLengthExceedsLimit_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(() => BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "TooLongArray",
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "Values", FieldType = LayoutFieldType.Byte, ArrayLength = 10_001 },
+            ],
+        }));
+    }
+
+    [Fact]
+    public void Create_TotalElementsExceedsLimit_ThrowsArgumentException()
+    {
+        // 11 要素の構造体 × 10000 件 = 110,000 要素 > 上限 100,000。
+        Assert.Throws<ArgumentException>(() => BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "TooManyElements",
+            Fields =
+            [
+                new LayoutFieldDefinition
+                {
+                    Name = "Rows",
+                    FieldType = LayoutFieldType.Structure,
+                    ArrayLength = 10_000,
+                    Nested = new StructureLayoutDefinition
+                    {
+                        Name = "Row",
+                        Fields =
+                        [
+                            new LayoutFieldDefinition { Name = "A", FieldType = LayoutFieldType.Byte },
+                            new LayoutFieldDefinition { Name = "B", FieldType = LayoutFieldType.Byte },
+                            new LayoutFieldDefinition { Name = "C", FieldType = LayoutFieldType.Byte },
+                            new LayoutFieldDefinition { Name = "D", FieldType = LayoutFieldType.Byte },
+                            new LayoutFieldDefinition { Name = "E", FieldType = LayoutFieldType.Byte },
+                            new LayoutFieldDefinition { Name = "F", FieldType = LayoutFieldType.Byte },
+                            new LayoutFieldDefinition { Name = "G", FieldType = LayoutFieldType.Byte },
+                            new LayoutFieldDefinition { Name = "H", FieldType = LayoutFieldType.Byte },
+                            new LayoutFieldDefinition { Name = "I", FieldType = LayoutFieldType.Byte },
+                            new LayoutFieldDefinition { Name = "J", FieldType = LayoutFieldType.Byte },
+                            new LayoutFieldDefinition { Name = "K", FieldType = LayoutFieldType.Byte },
+                        ],
+                    },
+                },
+            ],
+        }));
+    }
+
+    [Fact]
+    public void Create_BinarySizeExceedsCustomLimit_ThrowsArgumentException()
+    {
+        var limits = new BinaryLayoutLimits { MaxBinarySize = 16 };
+
+        Assert.Throws<ArgumentException>(() => BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "TooBig",
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "A", FieldType = LayoutFieldType.Int64 },
+                new LayoutFieldDefinition { Name = "B", FieldType = LayoutFieldType.Int64 },
+                new LayoutFieldDefinition { Name = "C", FieldType = LayoutFieldType.Int64 },
+            ],
+        }, limits));
+    }
+
+    [Fact]
+    public void Create_VariableLengthWithoutResolution_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(() => BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "Variable",
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "Values", FieldType = LayoutFieldType.Int32, ArrayLength = 0 },
+            ],
+        }));
+    }
+
+    [Fact]
+    public void Create_VariableLengthWithArrayLengths_RoundTrips()
+    {
+        var definition = new StructureLayoutDefinition
+        {
+            Name = "Variable",
+            ByteOrder = ByteOrder.LittleEndian,
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "Values", FieldType = LayoutFieldType.Int32, ArrayLength = 0 },
+            ],
+        };
+        var layout = BinaryLayout.Create(definition, new Dictionary<string, int> { ["Values"] = 3 });
+        Assert.Equal(12, layout.SizeOf);
+        var source = CreateSingleValue("Values", new object[] { 10, 20, 30 });
+        byte[] buffer = new byte[layout.SizeOf];
+
+        var written = layout.Encode(source, buffer);
+        var result = layout.Decode(buffer);
+
+        Assert.Equal(12, written);
+        Assert.True(result.IsSuccessful);
+        Assert.Equal(source, result.Value);
+    }
+
+    [Fact]
+    public void Create_VariableLengthResolvedZero_RoundTripsEmptyArray()
+    {
+        var definition = new StructureLayoutDefinition
+        {
+            Name = "Variable",
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "Values", FieldType = LayoutFieldType.Int32, ArrayLength = 0 },
+            ],
+        };
+        var layout = BinaryLayout.Create(definition, new Dictionary<string, int> { ["Values"] = 0 });
+        Assert.Equal(0, layout.SizeOf);
+        var source = CreateSingleValue("Values", Array.Empty<object>());
+        byte[] buffer = new byte[layout.SizeOf];
+
+        var written = layout.Encode(source, buffer);
+        var result = layout.Decode(buffer);
+
+        Assert.Equal(0, written);
+        Assert.True(result.IsSuccessful);
+        Assert.Equal(source, result.Value);
+    }
+
+    [Fact]
+    public void Create_StructureWithoutNested_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(() => BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "NoNested",
+            Fields = [new LayoutFieldDefinition { Name = "S", FieldType = LayoutFieldType.Structure }],
+        }));
+    }
+
+    [Fact]
+    public void Create_ScalarWithNested_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(() => BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "BadNested",
+            Fields =
+            [
+                new LayoutFieldDefinition
+                {
+                    Name = "N",
+                    FieldType = LayoutFieldType.Int32,
+                    Nested = new StructureLayoutDefinition
+                    {
+                        Name = "Inner",
+                        Fields = [new LayoutFieldDefinition { Name = "V", FieldType = LayoutFieldType.Byte }],
+                    },
+                },
+            ],
+        }));
+    }
+
+    private static StructureLayoutDefinition CreateChainLayout(int depth)
+    {
+        var definition = new StructureLayoutDefinition
+        {
+            Name = "L1",
+            Fields = [new LayoutFieldDefinition { Name = "V", FieldType = LayoutFieldType.Byte }],
+        };
+        for (var level = 2; level <= depth; level++)
+        {
+            definition = new StructureLayoutDefinition
+            {
+                Name = $"L{level}",
+                Fields =
+                [
+                    new LayoutFieldDefinition { Name = "Inner", FieldType = LayoutFieldType.Structure, Nested = definition },
+                ],
+            };
+        }
+
+        return definition;
+    }
+
+    private static BinaryLayout CreateNestedLayout(ByteOrder byteOrder) =>
+        BinaryLayout.Create(new StructureLayoutDefinition
+        {
+            Name = "Outer",
+            ByteOrder = byteOrder,
+            Fields =
+            [
+                new LayoutFieldDefinition { Name = "Id", FieldType = LayoutFieldType.Byte },
+                new LayoutFieldDefinition
+                {
+                    Name = "Inner",
+                    FieldType = LayoutFieldType.Structure,
+                    Nested = new StructureLayoutDefinition
+                    {
+                        Name = "Inner",
+                        ByteOrder = byteOrder,
+                        Fields =
+                        [
+                            new LayoutFieldDefinition { Name = "Count", FieldType = LayoutFieldType.Int32 },
+                            new LayoutFieldDefinition { Name = "Ratio", FieldType = LayoutFieldType.Double },
+                        ],
+                    },
+                },
+            ],
+        });
+
+    private static StructureValue CreateNestedValue(byte id, int count, double ratio)
+    {
+        var inner = new StructureValue(["Count", "Ratio"]);
+        inner["Count"] = count;
+        inner["Ratio"] = ratio;
+        var outer = new StructureValue(["Id", "Inner"]);
+        outer["Id"] = id;
+        outer["Inner"] = inner;
+        return outer;
+    }
+
+    private static StructureValue CreatePointValue(short x, short y)
+    {
+        var point = new StructureValue(["X", "Y"]);
+        point["X"] = x;
+        point["Y"] = y;
+        return point;
+    }
+
     private static BinaryLayout CreateMixedLayout(ByteOrder byteOrder) =>
         BinaryLayout.Create(new StructureLayoutDefinition
         {

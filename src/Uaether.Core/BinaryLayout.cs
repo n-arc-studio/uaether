@@ -10,8 +10,7 @@ namespace Uaether.Core;
 #pragma warning disable CA1720
 
 /// <summary>
-/// バイナリレイアウトのフィールド型（スカラーのみ、→ DESIGN.md §4.5.1）。
-/// 構造体・配列フィールドは T2（→ Issue #43）で追加する。
+/// バイナリレイアウトのフィールド型（→ DESIGN.md §4.5.1 / §4.5.2）。
 /// </summary>
 public enum LayoutFieldType
 {
@@ -56,6 +55,9 @@ public enum LayoutFieldType
 
     /// <summary>固定長バイト列。不足分は 0 パッド。</summary>
     ByteString,
+
+    /// <summary>ネスト構造体。<see cref="LayoutFieldDefinition.Nested"/> に定義を参照する（→ §4.5.2）。</summary>
+    Structure,
 }
 
 #pragma warning restore CA1720
@@ -84,11 +86,50 @@ public sealed record LayoutFieldDefinition
     /// この 2 型には必須、他型では不可。
     /// </summary>
     public int? FixedLength { get; init; }
+
+    /// <summary>
+    /// 配列の要素数。1 以上で固定長、0 で可変長（→ §4.5.2）。
+    /// 可変長は <see cref="BinaryLayout.Create(StructureLayoutDefinition, IReadOnlyDictionary{string, int}, BinaryLayoutLimits?)"/>
+    /// で実長を解決するまで生成できない。多次元配列は row-major で平坦化した要素数で表す
+    /// （ジャグ配列は非対応）。
+    /// </summary>
+    public int ArrayLength { get; init; } = 1;
+
+    /// <summary>
+    /// <see cref="LayoutFieldType.Structure"/> のとき参照するネスト構造体定義。
+    /// この型には必須、他型では不可。
+    /// </summary>
+    public StructureLayoutDefinition? Nested { get; init; }
+}
+
+/// <summary>
+/// レイアウト生成時のガードレール（→ DESIGN.md §4.5.2「深さ・サイズのガードレール」）。
+/// 超過は暗黙に切り詰めず <see cref="ArgumentException"/> とする。
+/// </summary>
+public sealed record BinaryLayoutLimits
+{
+    /// <summary>DESIGN.md §4.5.2 の既定値。</summary>
+    public static BinaryLayoutLimits Default { get; } = new();
+
+    /// <summary>構造体ネストの深さ上限（既定 8）。</summary>
+    public int MaxDepth { get; init; } = 8;
+
+    /// <summary>1 構造体のフィールド数上限（既定 256）。</summary>
+    public int MaxFieldsPerStructure { get; init; } = 256;
+
+    /// <summary>配列の 1 次元の長さ上限（既定 10,000）。</summary>
+    public int MaxArrayLength { get; init; } = 10_000;
+
+    /// <summary>1 ノードの総要素数（次元積）上限（既定 100,000）。</summary>
+    public int MaxTotalElements { get; init; } = 100_000;
+
+    /// <summary>構造体バイナリサイズ上限（バイト、既定 1 MB）。</summary>
+    public int MaxBinarySize { get; init; } = 1_048_576;
 }
 
 /// <summary>
 /// 構造体のバイナリレイアウト定義（→ DESIGN.md §4.5.1 / §4.5.4）。
-/// <see cref="BinaryLayout.Create"/> でオフセットとサイズを確定するまで検証されない。
+/// <see cref="BinaryLayout.Create(StructureLayoutDefinition, BinaryLayoutLimits?)"/> でオフセットとサイズを確定するまで検証されない。
 /// </summary>
 public sealed record StructureLayoutDefinition
 {
@@ -120,11 +161,18 @@ public sealed class BinaryLayout : IBinaryLayout
     private readonly FieldSlot[] _slots;
     private readonly string[] _fieldNames;
 
-    private BinaryLayout(StructureLayoutDefinition definition, FieldSlot[] slots, int sizeOf)
+    private BinaryLayout(
+        StructureLayoutDefinition definition,
+        FieldSlot[] slots,
+        int sizeOf,
+        int alignment,
+        long totalElements)
     {
         Definition = definition;
         _slots = slots;
         SizeOf = sizeOf;
+        Alignment = alignment;
+        TotalElements = totalElements;
         _fieldNames = [.. definition.Fields.Select(field => field.Name)];
     }
 
@@ -137,25 +185,136 @@ public sealed class BinaryLayout : IBinaryLayout
     /// <inheritdoc />
     public int SizeOf { get; }
 
+    /// <summary>この構造体のアライメント境界（メンバアライメントの最大値）。</summary>
+    internal int Alignment { get; }
+
+    /// <summary>ネスト配列を含む総要素数（ガードレール用、→ §4.5.2）。</summary>
+    internal long TotalElements { get; }
+
     /// <summary>
-    /// 定義からレイアウトを生成する。オフセットとサイズを確定し、定義の妥当性を検証する。
+    /// 定義からレイアウトを生成する。オフセットとサイズを確定し、定義の妥当性と
+    /// ガードレール（→ §4.5.2）を検証する。
     /// </summary>
     /// <param name="definition">構造体レイアウト定義。</param>
+    /// <param name="limits">ガードレール。既定は <see cref="BinaryLayoutLimits.Default"/>。</param>
     /// <returns>変換エンジン。</returns>
     /// <exception cref="ArgumentException">
-    /// フィールドがない / 名前が重複 / 文字列系に <see cref="LayoutFieldDefinition.FixedLength"/> がない等。
+    /// フィールドがない / 名前が重複 / 文字列系に <see cref="LayoutFieldDefinition.FixedLength"/> がない /
+    /// 循環参照 / ガードレール超過 等。可変長配列（<see cref="LayoutFieldDefinition.ArrayLength"/> = 0）は
+    /// 実長を解決するオーバーロードが必要。
     /// </exception>
-    public static BinaryLayout Create(StructureLayoutDefinition definition)
+    public static BinaryLayout Create(StructureLayoutDefinition definition, BinaryLayoutLimits? limits = null) =>
+        CreateCore(definition, null, 1, [], limits ?? BinaryLayoutLimits.Default);
+
+    /// <summary>
+    /// 可変長配列（<see cref="LayoutFieldDefinition.ArrayLength"/> = 0）を実長に解決して
+    /// レイアウトを生成する（→ §4.5.2「可変長配列」）。
+    /// </summary>
+    /// <param name="definition">構造体レイアウト定義。</param>
+    /// <param name="arrayLengths">可変長フィールド名 → 実要素数（0 も可）の対応。</param>
+    /// <param name="limits">ガードレール。既定は <see cref="BinaryLayoutLimits.Default"/>。</param>
+    /// <returns>変換エンジン。</returns>
+    /// <exception cref="ArgumentException">解決できない可変長フィールドがある、またはガードレール超過。</exception>
+    public static BinaryLayout Create(
+        StructureLayoutDefinition definition,
+        IReadOnlyDictionary<string, int> arrayLengths,
+        BinaryLayoutLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(arrayLengths);
+        return CreateCore(definition, arrayLengths, 1, [], limits ?? BinaryLayoutLimits.Default);
+    }
+
+    private static BinaryLayout CreateCore(
+        StructureLayoutDefinition definition,
+        IReadOnlyDictionary<string, int>? arrayLengths,
+        int depth,
+        HashSet<StructureLayoutDefinition> path,
+        BinaryLayoutLimits limits)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        if (definition.Fields.Count == 0)
+        if (depth > limits.MaxDepth)
         {
-            throw new ArgumentException($"構造体 '{definition.Name}' にフィールドがありません。", nameof(definition));
+            throw new ArgumentException(
+                $"構造体のネスト深さが上限 {limits.MaxDepth} を超えています: {definition.Name}",
+                nameof(definition));
         }
 
-        ValidateDefinition(definition);
-        var slots = ComputeSlots(definition);
-        return new BinaryLayout(definition, slots, ComputeSizeOf(definition, slots));
+        if (!path.Add(definition))
+        {
+            throw new ArgumentException(
+                $"構造体レイアウトに循環参照を検出しました: {definition.Name}",
+                nameof(definition));
+        }
+
+        try
+        {
+            if (definition.Fields.Count == 0)
+            {
+                throw new ArgumentException($"構造体 '{definition.Name}' にフィールドがありません。", nameof(definition));
+            }
+
+            if (definition.Fields.Count > limits.MaxFieldsPerStructure)
+            {
+                throw new ArgumentException(
+                    $"構造体 '{definition.Name}' のフィールド数 {definition.Fields.Count} が上限 {limits.MaxFieldsPerStructure} を超えています。",
+                    nameof(definition));
+            }
+
+            ValidateDefinition(definition);
+
+            var slots = new FieldSlot[definition.Fields.Count];
+            var offset = 0;
+            var alignment = 1;
+            var totalElements = 0L;
+            for (var i = 0; i < definition.Fields.Count; i++)
+            {
+                var field = definition.Fields[i];
+                var child = field.FieldType == LayoutFieldType.Structure
+                    ? CreateCore(field.Nested!, arrayLengths, depth + 1, path, limits)
+                    : null;
+                var elementCount = ResolveArrayLength(field, arrayLengths, definition.Name);
+                var elementSize = child?.SizeOf ?? ElementSize(field);
+                var elementAlignment = child?.Alignment ?? ElementAlignment(field);
+
+                if (elementCount > limits.MaxArrayLength)
+                {
+                    throw new ArgumentException(
+                        $"フィールド '{field.Name}'（構造体 '{definition.Name}'）の配列長 {elementCount} が上限 {limits.MaxArrayLength} を超えています。",
+                        nameof(definition));
+                }
+
+                totalElements += elementCount * (child?.TotalElements ?? 1);
+                if (totalElements > limits.MaxTotalElements)
+                {
+                    throw new ArgumentException(
+                        $"構造体 '{definition.Name}' の総要素数が上限 {limits.MaxTotalElements} を超えています。",
+                        nameof(definition));
+                }
+
+                if (definition.Packing == LayoutPacking.Natural)
+                {
+                    offset = AlignUp(offset, elementAlignment);
+                }
+
+                slots[i] = new FieldSlot(i, field, offset, elementCount * elementSize, elementSize, elementCount, child);
+                offset += elementCount * elementSize;
+                alignment = Math.Max(alignment, elementAlignment);
+
+                if (offset > limits.MaxBinarySize)
+                {
+                    throw new ArgumentException(
+                        $"構造体 '{definition.Name}' のバイナリサイズが上限 {limits.MaxBinarySize} バイトを超えています。",
+                        nameof(definition));
+                }
+            }
+
+            var sizeOf = definition.Packing == LayoutPacking.Natural ? AlignUp(offset, alignment) : offset;
+            return new BinaryLayout(definition, slots, sizeOf, alignment, totalElements);
+        }
+        finally
+        {
+            path.Remove(definition);
+        }
     }
 
     /// <inheritdoc />
@@ -181,7 +340,7 @@ public sealed class BinaryLayout : IBinaryLayout
         {
             try
             {
-                result[slot.Index] = DecodeField(slot.Field, buffer.Slice(offset + slot.Offset, slot.Length));
+                result[slot.Index] = DecodeField(slot, buffer.Slice(offset + slot.Offset, slot.Length));
             }
             catch (Exception exception) when (
                 exception is DecoderFallbackException
@@ -225,7 +384,7 @@ public sealed class BinaryLayout : IBinaryLayout
         ValidateStructureValue(structure);
         foreach (var slot in _slots)
         {
-            EncodeField(slot.Field, structure[slot.Index], destination.Slice(slot.Offset, slot.Length));
+            EncodeField(slot, structure[slot.Index], destination.Slice(slot.Offset, slot.Length));
         }
 
         return SizeOf;
@@ -265,44 +424,60 @@ public sealed class BinaryLayout : IBinaryLayout
                     $"フィールド '{field.Name}'（{field.FieldType}）に FixedLength は指定できません。",
                     nameof(definition));
             }
-        }
-    }
 
-    private static FieldSlot[] ComputeSlots(StructureLayoutDefinition definition)
-    {
-        var slots = new FieldSlot[definition.Fields.Count];
-        var offset = 0;
-        for (var i = 0; i < definition.Fields.Count; i++)
-        {
-            var field = definition.Fields[i];
-            if (definition.Packing == LayoutPacking.Natural)
+            if (field.FieldType == LayoutFieldType.Structure && field.Nested is null)
             {
-                offset = AlignUp(offset, FieldAlignment(field));
+                throw new ArgumentException(
+                    $"フィールド '{field.Name}'（Structure）には Nested 定義が必要です。",
+                    nameof(definition));
             }
 
-            slots[i] = new FieldSlot(i, field, offset, FieldSize(field));
-            offset += FieldSize(field);
-        }
+            if (field.FieldType != LayoutFieldType.Structure && field.Nested is not null)
+            {
+                throw new ArgumentException(
+                    $"フィールド '{field.Name}'（{field.FieldType}）に Nested は指定できません。",
+                    nameof(definition));
+            }
 
-        return slots;
+            if (field.ArrayLength < 0)
+            {
+                throw new ArgumentException(
+                    $"フィールド '{field.Name}' の ArrayLength は 0 以上である必要があります: {field.ArrayLength}",
+                    nameof(definition));
+            }
+        }
     }
 
-    private static int ComputeSizeOf(StructureLayoutDefinition definition, FieldSlot[] slots)
+    private static int ResolveArrayLength(
+        LayoutFieldDefinition field,
+        IReadOnlyDictionary<string, int>? arrayLengths,
+        string structureName)
     {
-        var last = slots[^1];
-        var end = last.Offset + last.Length;
-        if (definition.Packing == LayoutPacking.Natural)
+        if (field.ArrayLength > 0)
         {
-            var maxAlignment = slots.Max(slot => FieldAlignment(slot.Field));
-            end = AlignUp(end, maxAlignment);
+            return field.ArrayLength;
         }
 
-        return end;
+        if (arrayLengths is null || !arrayLengths.TryGetValue(field.Name, out var resolved))
+        {
+            throw new ArgumentException(
+                $"可変長配列フィールド '{field.Name}'（構造体 '{structureName}'）は長さの解決が必要です。",
+                nameof(field));
+        }
+
+        if (resolved < 0)
+        {
+            throw new ArgumentException(
+                $"可変長配列フィールド '{field.Name}' の解決長が負値です: {resolved}",
+                nameof(field));
+        }
+
+        return resolved;
     }
 
     private static int AlignUp(int value, int alignment) => (value + alignment - 1) / alignment * alignment;
 
-    private static int FieldSize(LayoutFieldDefinition field) =>
+    private static int ElementSize(LayoutFieldDefinition field) =>
         field.FieldType switch
         {
             LayoutFieldType.Boolean or LayoutFieldType.SByte or LayoutFieldType.Byte => 1,
@@ -313,10 +488,10 @@ public sealed class BinaryLayout : IBinaryLayout
             _ => throw new ArgumentException($"未対応のフィールド型です: {field.FieldType}", nameof(field)),
         };
 
-    private static int FieldAlignment(LayoutFieldDefinition field) =>
+    private static int ElementAlignment(LayoutFieldDefinition field) =>
         field.FieldType is LayoutFieldType.String or LayoutFieldType.ByteString
             ? 1
-            : FieldSize(field);
+            : ElementSize(field);
 
     private void ValidateStructureValue(StructureValue structure)
     {
@@ -338,8 +513,41 @@ public sealed class BinaryLayout : IBinaryLayout
         }
     }
 
-    private object DecodeField(LayoutFieldDefinition field, ReadOnlySpan<byte> memory)
+    private object DecodeField(FieldSlot slot, ReadOnlySpan<byte> memory)
     {
+        if (slot.ElementCount == 0)
+        {
+            return Array.Empty<object>();
+        }
+
+        if (slot.ElementCount == 1)
+        {
+            return DecodeElement(slot, memory);
+        }
+
+        var items = new object[slot.ElementCount];
+        for (var i = 0; i < slot.ElementCount; i++)
+        {
+            items[i] = DecodeElement(slot, memory.Slice(i * slot.ElementSize, slot.ElementSize));
+        }
+
+        return items;
+    }
+
+    private object DecodeElement(FieldSlot slot, ReadOnlySpan<byte> memory)
+    {
+        if (slot.Child is { } child)
+        {
+            var result = child.Decode(memory);
+            if (!result.IsSuccessful)
+            {
+                throw new FormatException(result.Error ?? "ネスト構造体のデコードに失敗しました");
+            }
+
+            return result.Value!;
+        }
+
+        var field = slot.Field;
         if (field.FieldType is LayoutFieldType.String or LayoutFieldType.ByteString)
         {
             return field.FieldType == LayoutFieldType.String
@@ -363,11 +571,58 @@ public sealed class BinaryLayout : IBinaryLayout
             LayoutFieldType.Float => BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32BigEndian(canonical)),
             LayoutFieldType.Double => BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64BigEndian(canonical)),
             LayoutFieldType.DateTime => DecodeDateTime(BinaryPrimitives.ReadInt64BigEndian(canonical)),
-            _ => throw new ArgumentException($"未対応のフィールド型です: {field.FieldType}", nameof(field)),
+            _ => throw new ArgumentException($"未対応のフィールド型です: {field.FieldType}", nameof(memory)),
         };
     }
 
-    private void EncodeField(LayoutFieldDefinition field, object? value, Span<byte> memory)
+    private void EncodeField(FieldSlot slot, object? value, Span<byte> memory)
+    {
+        if (slot.ElementCount == 0)
+        {
+            if (value is not null and not System.Array { Length: 0 })
+            {
+                throw new ArgumentException(
+                    $"フィールド '{slot.Field.Name}' は長さ 0 の配列のみ受け付けます。",
+                    nameof(value));
+            }
+
+            return;
+        }
+
+        if (slot.ElementCount == 1)
+        {
+            EncodeElement(slot, value, memory);
+            return;
+        }
+
+        if (value is not System.Array array || array.Length != slot.ElementCount)
+        {
+            throw new ArgumentException(
+                $"フィールド '{slot.Field.Name}' は長さ {slot.ElementCount} の配列が必要です（実際: {value?.GetType().Name ?? "null"}）。",
+                nameof(value));
+        }
+
+        // 多次元配列は row-major（行優先）でフラットに並ぶ（foreach の列挙順が row-major）。
+        var elementIndex = 0;
+        foreach (var item in array)
+        {
+            EncodeElement(slot, item, memory.Slice(elementIndex * slot.ElementSize, slot.ElementSize));
+            elementIndex++;
+        }
+    }
+
+    private void EncodeElement(FieldSlot slot, object? value, Span<byte> memory)
+    {
+        if (slot.Child is { } child)
+        {
+            child.Encode(value, memory);
+            return;
+        }
+
+        EncodeScalarOrVariable(slot.Field, value, memory);
+    }
+
+    private void EncodeScalarOrVariable(LayoutFieldDefinition field, object? value, Span<byte> memory)
     {
         var culture = CultureInfo.InvariantCulture;
         switch (field.FieldType)
@@ -597,5 +852,12 @@ public sealed class BinaryLayout : IBinaryLayout
         bytes.CopyTo(memory);
     }
 
-    private readonly record struct FieldSlot(int Index, LayoutFieldDefinition Field, int Offset, int Length);
+    private readonly record struct FieldSlot(
+        int Index,
+        LayoutFieldDefinition Field,
+        int Offset,
+        int Length,
+        int ElementSize,
+        int ElementCount,
+        BinaryLayout? Child);
 }
