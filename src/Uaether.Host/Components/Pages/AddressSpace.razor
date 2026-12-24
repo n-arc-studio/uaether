@@ -22,6 +22,8 @@
             <button @onclick="ValidateAsync" disabled="@_busy">検証</button>
             <button @onclick="ApplyAsync" disabled="@_busy">適用</button>
             <button @onclick="ResetAsync" disabled="@_busy">リセット</button>
+            <button @onclick="UndoAsync" disabled="@(_busy || !Backend.CanUndo)">Undo</button>
+            <button @onclick="RedoAsync" disabled="@(_busy || !Backend.CanRedo)">Redo</button>
             <span class="revision">revision: @_revision</span>
         </div>
         @if (_messages.Count > 0)
@@ -350,6 +352,34 @@
                 _addAddress = string.Empty;
                 _addWriteValue = string.Empty;
             }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task UndoAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await Backend.UndoAsync(CancellationToken.None);
+            ShowEdit(result);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RedoAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await Backend.RedoAsync(CancellationToken.None);
+            ShowEdit(result);
         }
         finally
         {
