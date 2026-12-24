@@ -81,6 +81,19 @@ public sealed record EditRequest(
 /// <param name="Diagnostics">検証・衝突診断。</param>
 public sealed record EditResult(int Revision, IReadOnlyList<Diagnostic> Diagnostics);
 
+/// <summary>インポート結果（差分集計付き、→ DESIGN.md §4.4 / Issue #11）。</summary>
+/// <param name="Revision">適用後のリビジョン（dry_run 時は現リビジョン）。</param>
+/// <param name="Diagnostics">検証・解析診断。</param>
+/// <param name="Added">新規追加ノード数。</param>
+/// <param name="Modified">既存ノードの置換数。</param>
+/// <param name="Skipped">現モデルにあって新モデルにないノード数。</param>
+public sealed record ImportResult(
+    int Revision,
+    IReadOnlyList<Diagnostic> Diagnostics,
+    int Added,
+    int Modified,
+    int Skipped);
+
 /// <summary>
 /// アドレス空間・ドライバ・OPC UA サーバーを統括するバックエンド。
 /// gRPC API と Web UI の共通状態源である（→ DESIGN.md §5.3 / §2.1「設定の正本はバックエンド」）。
@@ -236,8 +249,43 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     /// <returns>新リビジョン。</returns>
     public async Task<int> ImportXmlAsync(string xml, CancellationToken cancellationToken)
     {
+        var result = await ImportXmlCoreAsync(xml, dryRun: false, cancellationToken).ConfigureAwait(false);
+        var error = result.Diagnostics.FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
+        if (error is not null)
+        {
+            throw new AddressSpaceException($"{error.Code}: {error.Message}");
+        }
+
+        return result.Revision;
+    }
+
+    /// <summary>
+    /// 糖衣 XML / NodeSet2 を判別してインポートする（→ §4.4 / Issue #11）。
+    /// ルート要素が <c>UANodeSet</c> なら NodeSet2、それ以外は糖衣記法として扱う。
+    /// </summary>
+    /// <param name="xml">インポートする XML。</param>
+    /// <param name="dryRun">true なら検証と差分集計のみで適用しない。</param>
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <returns>差分集計付きインポート結果。</returns>
+    public async Task<ImportResult> ImportXmlCoreAsync(string xml, bool dryRun, CancellationToken cancellationToken)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(xml);
-        var model = BuildModel(xml);
+        AddressSpaceModel model;
+        try
+        {
+            model = BuildModel(xml);
+        }
+        catch (Exception ex) when (ex is SugarParseException or AddressSpaceException or FormatException)
+        {
+            return new ImportResult(Revision, [new Diagnostic(DiagnosticSeverity.Error, "PARSE_ERROR", ex.Message, null)], 0, 0, 0);
+        }
+
+        var (added, modified, skipped) = DiffNodes(model);
+        if (dryRun)
+        {
+            return new ImportResult(Revision, [], added, modified, skipped);
+        }
+
         await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -245,12 +293,59 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             await TeardownAsync().ConfigureAwait(false);
             _currentXml = xml;
             await ReloadCoreAsync(model, xml, cancellationToken).ConfigureAwait(false);
-            return Revision;
+            return new ImportResult(Revision, [], added, modified, skipped);
         }
         finally
         {
             _reloadLock.Release();
         }
+    }
+
+    /// <summary>
+    /// CSV タグリストをインポートする（→ §4.4 / Issue #11）。列マッピングで正規列名 → CSV 列名を解決し、
+    /// 現モデル（糖衣 XML）へノードを追加・置換する。
+    /// </summary>
+    /// <param name="csv">CSV 内容（1 行目ヘッダ）。</param>
+    /// <param name="columnMapping">正規列名 → CSV 列名。未指定の列はヘッダ名で自動解決。</param>
+    /// <param name="dryRun">true なら検証と差分集計のみで適用しない。</param>
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <returns>差分集計付きインポート結果。</returns>
+    public async Task<ImportResult> ImportCsvCoreAsync(
+        string csv,
+        IReadOnlyDictionary<string, string> columnMapping,
+        bool dryRun,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(csv);
+        if (IsNodeSet2(_currentXml))
+        {
+            return new ImportResult(Revision,
+                [new Diagnostic(DiagnosticSeverity.Error, "CSV_REQUIRES_SUGAR",
+                    "CSV インポートは糖衣 XML 由来のアドレス空間でのみ利用できます。", null)], 0, 0, 0);
+        }
+
+        List<Diagnostic> rowDiagnostics = [];
+        string newXml;
+        try
+        {
+            newXml = CsvTagListImporter.BuildSugarXml(_currentXml, csv, columnMapping, _nodeIdMap, rowDiagnostics);
+        }
+        catch (FormatException ex)
+        {
+            return new ImportResult(Revision,
+                [new Diagnostic(DiagnosticSeverity.Error, "CSV_PARSE_ERROR", ex.Message, null)], 0, 0, 0);
+        }
+
+        var result = await ImportXmlCoreAsync(newXml, dryRun, cancellationToken).ConfigureAwait(false);
+        return result with { Diagnostics = rowDiagnostics.Concat(result.Diagnostics).ToArray() };
+    }
+
+    /// <summary>現モデルとの差分を NodeId 基準で集計する（→ §4.4）。</summary>
+    private (int Added, int Modified, int Skipped) DiffNodes(AddressSpaceModel newModel)
+    {
+        var oldIds = _model.Nodes.Select(n => n.NodeId).ToHashSet();
+        var newIds = newModel.Nodes.Select(n => n.NodeId).ToHashSet();
+        return (newIds.Except(oldIds).Count(), newIds.Intersect(oldIds).Count(), oldIds.Except(newIds).Count());
     }
 
     /// <summary>ノード単位の編集を適用する（楽観的ロック、→ DESIGN.md §5.3.1）。</summary>
@@ -375,6 +470,12 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
 
     private string ApplyEditToXml(EditRequest request)
     {
+        if (IsNodeSet2(_currentXml))
+        {
+            throw new InvalidOperationException(
+                "NodeSet2 由来のアドレス空間では ApplyEdit によるノード単位編集は未対応です。ImportXml で全体を差し替えてください（→ Issue #11）。");
+        }
+
         var doc = XDocument.Parse(_currentXml);
         var ns = XNamespace.Get(SugarParser.ExtensionsNamespace);
         var nodes = doc.Root?.Element(ns + "Nodes")
@@ -616,10 +717,37 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         return registration;
     }
 
+    /// <summary>ルート要素が <c>UANodeSet</c> なら NodeSet2 と判定する（→ §4.1 / Issue #11）。</summary>
+    private static bool IsNodeSet2(string xml)
+    {
+        try
+        {
+            return XDocument.Parse(xml).Root?.Name.LocalName == "UANodeSet";
+        }
+        catch (System.Xml.XmlException)
+        {
+            return false; // 解析エラーは糖衣パーサ側で報告する
+        }
+    }
+
     private AddressSpaceModel BuildModel(string xml)
     {
+        if (IsNodeSet2(xml))
+        {
+            // NodeSet2 は内部表現そのもの（→ §4.1）。変換せずロードする（→ §4.4）
+            var nodeSet2Model = new NodeSet2Loader().Load(xml);
+            ValidateSemantics(nodeSet2Model);
+            return nodeSet2Model;
+        }
+
         var document = new SugarParser().Parse(xml, File.Exists(_schemaPath) ? _schemaPath : null);
         var model = SugarNormalizer.Normalize(document, _nodeIdMap);
+        ValidateSemantics(model);
+        return model;
+    }
+
+    private static void ValidateSemantics(AddressSpaceModel model)
+    {
         var diagnostics = new SemanticValidator().Validate(model);
         var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
         if (errors.Length > 0)
@@ -627,8 +755,6 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             throw new AddressSpaceException(
                 $"セマンティック検証で {errors.Length} 件のエラー: {string.Join(" / ", errors.Select(e => $"{e.Code}: {e.Message}"))}");
         }
-
-        return model;
     }
 
     private async Task ReloadCoreAsync(AddressSpaceModel model, string xml, CancellationToken cancellationToken)

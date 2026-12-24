@@ -3738,7 +3738,7 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 - [x] `Uaether.Drivers.Virtual`：仮想設備
 - [x] `Uaether.Server`：OPC UA サーバー（OPCFoundation.NetStandard）
 - [x] `Uaether.Server`：Subscription / MonitoredItem（Deadband、Queue、Transfer）（→ Issue #20）
-- [x] `Uaether.Server`：gRPC API（設定 CRUD・値ストリーム）（Fleet は Phase 9、WatchProgress 残 → #9〜#11）
+- [x] `Uaether.Server`：gRPC API（設定 CRUD・値ストリーム）（WatchProgress / UaetherError / Import NodeSet2・CSV 完了 → #9〜#11、Fleet Manager 本格実装は Phase 9 / #36）
 - [x] 単体テスト・統合テスト（254 件 green。E2E 統合テスト → Issue #14、2026-12-24）
 
 **完了条件:** Modbus TCP 模擬サーバーの値を読み、uaether OPC UA サーバーの

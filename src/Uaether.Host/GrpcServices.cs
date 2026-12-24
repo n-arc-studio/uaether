@@ -147,17 +147,35 @@ public sealed class AddressSpaceGrpcService(UaetherBackend backend) : AddressSpa
     /// <inheritdoc />
     public override async Task<ImportResponse> ImportXml(ImportRequest request, ServerCallContext context)
     {
-        var xml = request.Content.ToStringUtf8();
-        var diagnostics = backend.Validate(xml);
-        var response = new ImportResponse();
-        response.Diagnostics.AddRange(diagnostics.Select(GrpcMapping.ToProto));
-        if (request.DryRun)
+        // フォーマット判別（→ §4.4 / Issue #11）。NodeSet2 は BuildModel 側でルート要素により自動判別する
+        var content = request.Content.ToStringUtf8();
+        ImportResult result = request.Format switch
         {
-            return response;
+            ImportRequest.Types.Format.UaetherXml or ImportRequest.Types.Format.Nodeset2
+                => await backend.ImportXmlCoreAsync(content, request.DryRun, context.CancellationToken).ConfigureAwait(false),
+            ImportRequest.Types.Format.Csv
+                => await backend.ImportCsvCoreAsync(
+                    content,
+                    request.ColumnMapping.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase),
+                    request.DryRun,
+                    context.CancellationToken).ConfigureAwait(false),
+            _ => throw GrpcErrorMapper.ToRpcException("VALIDATION_ERROR", "未対応の format です。"),
+        };
+
+        var error = result.Diagnostics.FirstOrDefault(d => d.Severity == Uaether.AddressSpace.DiagnosticSeverity.Error);
+        if (error is not null)
+        {
+            throw GrpcErrorMapper.ToRpcException(error.Code, error.Message, result.Diagnostics);
         }
 
-        var revision = await backend.ImportXmlAsync(xml, context.CancellationToken).ConfigureAwait(false);
-        response.Revision = GrpcMapping.ToRevision(revision);
+        var response = new ImportResponse
+        {
+            Revision = GrpcMapping.ToRevision(result.Revision),
+            NodesAdded = (uint)result.Added,
+            NodesModified = (uint)result.Modified,
+            NodesSkipped = (uint)result.Skipped,
+        };
+        response.Diagnostics.AddRange(result.Diagnostics.Select(GrpcMapping.ToProto));
         return response;
     }
 
@@ -176,6 +194,19 @@ public sealed class AddressSpaceGrpcService(UaetherBackend backend) : AddressSpa
         var result = await backend.ApplyEditAsync(
             new EditRequest(kind, (int)request.ExpectedRevision.Value, nodeId, parentNodeId, xmlFragment, cascade),
             context.CancellationToken).ConfigureAwait(false);
+
+        // 業務エラーは UaetherError details へ（→ §5.3.1 / Issue #10）
+        var conflict = result.Diagnostics.FirstOrDefault(d => d.Code == "REVISION_CONFLICT");
+        if (conflict is not null)
+        {
+            throw GrpcErrorMapper.ToRpcException(conflict.Code, conflict.Message, result.Diagnostics);
+        }
+
+        var validationError = result.Diagnostics.FirstOrDefault(d => d.Severity == Uaether.AddressSpace.DiagnosticSeverity.Error);
+        if (validationError is not null)
+        {
+            throw GrpcErrorMapper.ToRpcException(validationError.Code, validationError.Message, result.Diagnostics);
+        }
 
         var response = new EditResponse { Revision = GrpcMapping.ToRevision(result.Revision) };
         response.Diagnostics.AddRange(result.Diagnostics.Select(GrpcMapping.ToProto));
@@ -287,25 +318,34 @@ public sealed class DeviceGrpcService(UaetherBackend backend) : DeviceService.De
 }
 
 /// <summary><see cref="MethodService"/> の実装。</summary>
-public sealed class MethodGrpcService(UaetherBackend backend) : MethodService.MethodServiceBase
+public sealed class MethodGrpcService(UaetherBackend backend, CallProgressTracker progressTracker) : MethodService.MethodServiceBase
 {
     /// <inheritdoc />
     public override async Task<CallMethodResponse> Call(CallMethodRequest request, ServerCallContext context)
     {
         var stopwatch = Stopwatch.StartNew();
         var response = new CallMethodResponse { OutputJson = "[]" };
+
+        // request_id があれば進捗を記録する（→ §8.4.11 / Issue #9）
+        using var progress = string.IsNullOrWhiteSpace(request.RequestId)
+            ? null
+            : progressTracker.Begin(request.RequestId);
+
         try
         {
+            progress?.Report(50f, "method.call.executing");
             var status = await backend.CallMethodAsync(
                 GrpcMapping.ToCore(request.MethodNodeId.Value),
                 context.CancellationToken).ConfigureAwait(false);
             response.Status = GrpcMapping.ToProto(status);
             response.StatusMessage = status.ToString();
+            progress?.Complete(status.IsGood);
         }
         catch (Exception ex)
         {
             response.Status = ProtoStatusCode.Bad;
             response.StatusMessage = ex.Message;
+            progress?.Complete(success: false);
         }
 
         stopwatch.Stop();
@@ -314,8 +354,90 @@ public sealed class MethodGrpcService(UaetherBackend backend) : MethodService.Me
     }
 
     /// <inheritdoc />
-    public override Task WatchProgress(CallProgressRequest request, IServerStreamWriter<CallProgress> responseStream, ServerCallContext context) =>
-        throw new NotImplementedException("長時間メソッドの進捗配信は残課題（→ docs/progress/D4-ua-server.md）");
+    public override async Task WatchProgress(CallProgressRequest request, IServerStreamWriter<CallProgress> responseStream, ServerCallContext context)
+    {
+        var found = await progressTracker.WatchAsync(
+            request.RequestId,
+            info => responseStream.WriteAsync(new CallProgress
+            {
+                RequestId = info.RequestId,
+                Percent = info.Percent,
+                MessageKey = info.MessageKey,
+            }),
+            context.CancellationToken).ConfigureAwait(false);
+        if (!found)
+        {
+            throw GrpcErrorMapper.ToRpcException("REQUEST_NOT_FOUND", $"request_id '{request.RequestId}' の進捗が見つかりません。");
+        }
+    }
+}
+
+/// <summary>
+/// <see cref="FleetService"/> の最小実装（→ Issue #9）。単台ゲートウェイとして自分自身だけを報告し、
+/// ロールアウト系は Phase 9（→ Issue #36）まで <c>FLEET_NOT_SUPPORTED</c> を返す。
+/// </summary>
+public sealed class FleetGrpcService(UaetherBackend backend, IConfiguration configuration) : FleetService.FleetServiceBase
+{
+    /// <inheritdoc />
+    public override Task<FleetStatusResponse> ListGateways(Empty request, ServerCallContext context)
+    {
+        var response = new FleetStatusResponse();
+        response.Gateways.Add(ToGatewayInfo());
+        return Task.FromResult(response);
+    }
+
+    /// <inheritdoc />
+    public override async Task WatchGateways(Empty request, IServerStreamWriter<GatewayInfo> responseStream, ServerCallContext context)
+    {
+        await responseStream.WriteAsync(ToGatewayInfo()).ConfigureAwait(false);
+        var tcs = new TaskCompletionSource<int>();
+        using var subscription = backend.SubscribeAddressSpace((_, revision) => tcs.TrySetResult(revision));
+        using var registration = context.CancellationToken.Register(() => tcs.TrySetCanceled());
+        while (!context.CancellationToken.IsCancellationRequested)
+        {
+            _ = await tcs.Task.WaitAsync(context.CancellationToken).ConfigureAwait(false);
+            await responseStream.WriteAsync(ToGatewayInfo()).ConfigureAwait(false);
+            tcs = new TaskCompletionSource<int>();
+        }
+    }
+
+    /// <inheritdoc />
+    public override Task<RolloutStatus> PlanRollout(RolloutPlan request, ServerCallContext context) =>
+        throw NotSupported();
+
+    /// <inheritdoc />
+    public override Task<RolloutStatus> StartRollout(StartRolloutRequest request, ServerCallContext context) =>
+        throw NotSupported();
+
+    /// <inheritdoc />
+    public override Task<RolloutStatus> PauseRollout(PauseRolloutRequest request, ServerCallContext context) =>
+        throw NotSupported();
+
+    /// <inheritdoc />
+    public override Task<RolloutStatus> AbortRollout(AbortRolloutRequest request, ServerCallContext context) =>
+        throw NotSupported();
+
+    /// <inheritdoc />
+    public override Task<RolloutStatus> RollbackGateway(RollbackRequest request, ServerCallContext context) =>
+        throw NotSupported();
+
+    private GatewayInfo ToGatewayInfo()
+    {
+        var diagnostics = backend.GetDiagnostics();
+        return new GatewayInfo
+        {
+            GatewayId = configuration["Uaether:GatewayId"] ?? "local",
+            DisplayName = configuration["Uaether:DisplayName"] ?? "uaether",
+            Endpoint = configuration["Uaether:Server:BaseAddresses:0"] ?? string.Empty,
+            CurrentVersion = typeof(UaetherBackend).Assembly.GetName().Version?.ToString() ?? "0.0.0",
+            State = GatewayInfo.Types.HealthState.Online,
+            LastSeen = Timestamp.FromDateTimeOffset(diagnostics.StartTime),
+            StartTime = Timestamp.FromDateTimeOffset(diagnostics.StartTime),
+        };
+    }
+
+    private static RpcException NotSupported() =>
+        GrpcErrorMapper.ToRpcException("FLEET_NOT_SUPPORTED", "Fleet ロールアウトは Phase 9 のため未対応です（→ Issue #36）。");
 }
 
 /// <summary><see cref="DiagnosticsService"/> の実装。</summary>

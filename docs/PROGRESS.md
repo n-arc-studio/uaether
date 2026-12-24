@@ -16,7 +16,7 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 | D2 | Modbus TCP ドライバ | ✅ 完了 | [progress/D2-modbus-driver.md](progress/D2-modbus-driver.md) |
 | D3 | Virtual ドライバ | ✅ 完了 | [progress/D3-virtual-driver.md](progress/D3-virtual-driver.md) |
 | D4 | OPC UA サーバーホスト | 🟡 初期実装済み（Object / Variable / Method / ObjectType / VariableType / ReferenceType 対応、残課題あり） | [progress/D4-ua-server.md](progress/D4-ua-server.md) |
-| D5 | gRPC API | 🟡 主要 5 サービス実装済み（ApplyEdit / Method.Call 追加、Fleet 未着手） | [progress/D5-grpc-api.md](progress/D5-grpc-api.md) |
+| D5 | gRPC API | ✅ 完了（WatchProgress / FleetService 最小実装 / UaetherError / Import NodeSet2・CSV） | [progress/D5-grpc-api.md](progress/D5-grpc-api.md) |
 | D8 | Web UI（Blazor）で動作確認 | ✅ 初期実装済み（ノード単位編集 UI 追加） | [progress/D8-web-ui.md](progress/D8-web-ui.md) |
 | D6 | appsettings の設定スキーマ | ⏳ 未着手 | [progress/D6-appsettings-schema.md](progress/D6-appsettings-schema.md) |
 | D7 | エンドツーエンド統合テスト | ✅ 完了（Phase 1 出口条件、コア + 横断 5 シナリオ） | [progress/D7-integration-test.md](progress/D7-integration-test.md) |
@@ -26,13 +26,14 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 
 - TFM: net10.0（LTS）へ更新済み（`Directory.Build.props` 一元化 / CI `10.0.x`）
 - ビルド: `dotnet build uaether.slnx` 警告 0・エラー 0
-- テスト: 254 件成功（Core 66 / Drivers 47 / AddressSpace 63 / Server 58 / Transforms 5 / Host 10 / Integration 5）。
+- テスト: 272 件成功（Core 66 / Drivers 47 / AddressSpace 63 / Server 58 / Transforms 5 / Host 28 / Integration 5）。
   Integration の 5 件は `Uaether.IntegrationTests`（→ Issue #14 / #47 / #49 / #52）で、
   コアシナリオ 1 件（Modbus TCP スレーブ値変化 → UA MonitoredItem で受信）と横断 4 件
   （Method 方式 A / ApplyEdit Add→Undo / Outbound Clamp Reject / デバイス切断→Bad 品質）。
   `dotnet test uaether.slnx`（CI build ジョブ）に含む。
   AddressSpace の 63 件には NodeSet2 エクスポート／ロードと糖衣⇄NodeSet2 往復テスト 5 件（`Trait("Category","NodeSet2")`、→ Issue #18 / #1）と型ノード検証 8 件（→ Issue #1）を含む。
   Server.Tests の 58 件には `MonitoredItemIntegrationTests` 8 件と `TypeNodeIntegrationTests` 6 件（`Trait("Category","Integration")`）を含む。
+  Host.Tests の 28 件には gRPC 残課題（→ Issue #9 / #10 / #11）の `GrpcErrorMapperTests`・`CallProgressTrackerTests`・`ImportTests` を含む。
   Subscription / MonitoredItem（#20）の subscribe・Deadband・Queue・Sampling 交渉・Delete・Transfer がすべて green。
   型ノード（#1）の HasSubtype 接続・IsAbstract / InverseName / Symmetric 反映がすべて green
 - ライセンス: `pwsh build/check-licenses.ps1` 29 依存で合格
@@ -77,7 +78,7 @@ DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 
 | Phase 10 | ノースバウンド（WAL / MQTT / Kafka 等） | #37 |
 | Phase 10 | リバース接続（§8.4.13） | #38 |
 | 非機能 | 負荷検証 / HIL / 容量計算ツール（§13） | #40 |
-| 横断 | gRPC 残（WatchProgress / UaetherError / Import 形式） | #9, #10, #11 |
+| 横断 | gRPC 残（WatchProgress / UaetherError / Import 形式） | #9, #10, #11（✅ 完了） |
 | 横断 | Web UI 残（Add UI / Undo/Redo / Babylon.js） | #6, #8 |
 | 横断 | 監査ログ基盤 / TLS | #3, #16 |
 | 横断 | D6 appsettings スキーマ / C XSD 検証 / D7 統合テスト | #12, #13, #14 |

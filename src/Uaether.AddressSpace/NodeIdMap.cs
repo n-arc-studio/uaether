@@ -89,7 +89,7 @@ public sealed class NodeIdMap
 
     private NodeId AllocateAuto()
     {
-        while (_pathById.ContainsKey(new NodeId(_nextUserNumericId)))
+        while (_pathById.ContainsKey(new NodeId(_nextUserNumericId, NodeIdRanges.PrimaryNamespaceIndex)))
         {
             _nextUserNumericId++;
         }
@@ -100,7 +100,7 @@ public sealed class NodeIdMap
                 $"ユーザー定義 NodeId 領域（ns=1;i={NodeIdRanges.UserFirst}..{NodeIdRanges.UserLast}）が枯渇");
         }
 
-        var id = new NodeId(_nextUserNumericId);
+        var id = new NodeId(_nextUserNumericId, NodeIdRanges.PrimaryNamespaceIndex);
         _nextUserNumericId++;
         return id;
     }
