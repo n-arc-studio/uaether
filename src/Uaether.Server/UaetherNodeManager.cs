@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Opc.Ua;
 using Opc.Ua.Server;
 using Uaether.AddressSpace;
+using Uaether.Audit;
 using Uaether.Core;
 using Uaether.Drivers.Abstractions;
 using Uaether.Transforms;
@@ -37,6 +38,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     private readonly IDeviceRegistry _devices;
     private readonly ILogger _logger;
     private readonly TimeSpan _samplingInterval;
+    private readonly IAuditLogService? _auditLog;
     private readonly ConcurrentDictionary<UaNodeId, VariableBinding> _bindings = [];
 
     /// <summary>ノードマネージャーを作成する。</summary>
@@ -46,13 +48,15 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     /// <param name="devices">ドライバレジストリ。</param>
     /// <param name="samplingInterval">既定のサンプリング間隔。</param>
     /// <param name="logger">ロガー。</param>
+    /// <param name="auditLog">監査ログサービス。null の場合 DB 記録は行わない（→ Issue #3）。</param>
     public UaetherNodeManager(
         IServerInternal server,
         ApplicationConfiguration configuration,
         AddressSpaceModel model,
         IDeviceRegistry devices,
         TimeSpan samplingInterval,
-        ILogger logger)
+        ILogger logger,
+        IAuditLogService? auditLog = null)
         : base(server, configuration, GetNamespaceUris(model))
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -64,6 +68,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         _devices = devices;
         _samplingInterval = samplingInterval;
         _logger = logger;
+        _auditLog = auditLog;
     }
 
     /// <summary>ドライバ購読を解除する。</summary>
@@ -880,6 +885,33 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         NodeState node,
         ref object value)
     {
+        var oldValue = node.Handle is VariableBinding oldBinding ? oldBinding.Variable.Value : null;
+        var result = WriteValueCore(context, node, ref value);
+
+        // uaether 監査ログへの記録（→ Issue #3 / §9.3「書込み監査は無効化できない」）。
+        // OPC UA 標準の AuditWriteUpdateEvent は SDK が CustomNodeManager2.Write で発行する。
+        if (_auditLog is not null)
+        {
+            var success = ServiceResult.IsGood(result);
+            _auditLog.Log(new AuditEntry(
+                AuditAction.Write,
+                Target: $"{node.NodeId} ({node.BrowseName.Name})",
+                Actor: context.UserId,
+                OldValue: oldValue?.ToString(),
+                NewValue: value?.ToString(),
+                Success: success,
+                StatusCode: success ? null : result.ToString(),
+                SessionId: (context as ServerSystemContext)?.SessionId?.ToString()));
+        }
+
+        return result;
+    }
+
+    private ServiceResult WriteValueCore(
+        ISystemContext context,
+        NodeState node,
+        ref object value)
+    {
         if (node.Handle is not VariableBinding binding ||
             (binding.Entry.AccessLevel & Uaether.AddressSpace.AccessLevel.CurrentWrite) == 0 ||
             binding.Driver is not IWritableDriver writableDriver)
@@ -1008,6 +1040,64 @@ public sealed class UaetherNodeManager : CustomNodeManager2
 
     /// <inheritdoc />
     protected override ServiceResult Call(
+        ISystemContext context,
+        CallMethodRequest methodToCall,
+        MethodState method,
+        CallMethodResult result)
+    {
+        var serviceResult = CallCore(context, methodToCall, method, result);
+        ReportMethodAudit(context, methodToCall, method, serviceResult);
+        return serviceResult;
+    }
+
+    /// <summary>
+    /// メソッド呼び出しの監査を行う（→ Issue #3 / §8.4.7）。
+    /// uaether 監査ログへの記録と、OPC UA 標準の AuditUpdateMethodEvent 発行を行う。
+    /// 標準イベントはサーバーの Auditing が無効な場合は発行されない。
+    /// </summary>
+    private void ReportMethodAudit(
+        ISystemContext context,
+        CallMethodRequest methodToCall,
+        MethodState method,
+        ServiceResult serviceResult)
+    {
+        var inputArgs = methodToCall.InputArguments
+            .Select(argument => argument.Value)
+            .ToArray();
+        var success = ServiceResult.IsGood(serviceResult);
+        var browseName = method.BrowseName.Name;
+
+        if (_auditLog is not null)
+        {
+            var details = new Dictionary<string, object?>
+            {
+                ["objectId"] = methodToCall.ObjectId.ToString(),
+                ["methodId"] = methodToCall.MethodId.ToString(),
+                ["browseName"] = browseName,
+                ["inputArguments"] = inputArgs.Select(argument => argument?.ToString()).ToArray(),
+            };
+            _auditLog.Log(new AuditEntry(
+                AuditAction.Call,
+                Target: $"{methodToCall.MethodId} ({browseName})",
+                Actor: context.UserId,
+                Success: success,
+                StatusCode: success ? null : serviceResult.ToString(),
+                Details: JsonSerializer.Serialize(details),
+                SessionId: (context as ServerSystemContext)?.SessionId?.ToString()));
+        }
+
+        // OPC UA 標準監査イベントの発行（→ Issue #3 完了条件「監査イベントが発行される」）
+        Server.ReportAuditUpdateMethodEvent(
+            context,
+            methodToCall.ObjectId,
+            methodToCall.MethodId,
+            inputArgs,
+            $"BrowseName={browseName}",
+            serviceResult.StatusCode,
+            _logger);
+    }
+
+    private static ServiceResult CallCore(
         ISystemContext context,
         CallMethodRequest methodToCall,
         MethodState method,
@@ -1220,19 +1310,27 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
     private readonly IDeviceRegistry _devices;
     private readonly TimeSpan _samplingInterval;
     private readonly ILogger _logger;
+    private readonly IAuditLogService? _auditLog;
     private readonly StringCollection _namespaceUris;
 
     /// <summary>ノードマネージャーファクトリを作成する。</summary>
+    /// <param name="model">公開するアドレス空間。</param>
+    /// <param name="devices">ドライバレジストリ。</param>
+    /// <param name="samplingInterval">既定のサンプリング間隔。</param>
+    /// <param name="logger">ロガー。</param>
+    /// <param name="auditLog">監査ログサービス。null の場合 DB 記録は行わない（→ Issue #3）。</param>
     public UaetherNodeManagerFactory(
         AddressSpaceModel model,
         IDeviceRegistry devices,
         TimeSpan samplingInterval,
-        ILogger logger)
+        ILogger logger,
+        IAuditLogService? auditLog = null)
     {
         _model = model;
         _devices = devices;
         _samplingInterval = samplingInterval;
         _logger = logger;
+        _auditLog = auditLog;
         _model.Namespaces.Register("urn:uaether:config");
         _namespaceUris = [];
         for (uint index = 1; index < _model.Namespaces.Count; index++)
@@ -1256,7 +1354,8 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
             _model,
             _devices,
             _samplingInterval,
-            _logger);
+            _logger,
+            _auditLog);
         return NodeManager;
     }
 

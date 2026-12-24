@@ -38,6 +38,12 @@ Thumbs.db
 # Secrets / local config — 設定の実体はコミットしない
 config/*.local.*
 *.pem
+
+# ランタイム生成データ（監査ログ / NodeId マップ）→ Issue #3 / #5
+src/Uaether.Host/data/
+*.db
+*.db-shm
+*.db-wal
 *.key
 *.pfx
 secrets/

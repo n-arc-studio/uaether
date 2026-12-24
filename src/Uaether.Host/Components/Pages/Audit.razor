@@ -1,0 +1,80 @@
+@page "/audit"
+@rendermode InteractiveServer
+@inject IAuditLogService AuditLog
+
+<PageTitle>uaether 監査ログ</PageTitle>
+<h1>監査ログ</h1>
+
+<div class="toolbar">
+    <label>
+        操作種別
+        <select @bind="_actionFilter">
+            <option value="">すべて</option>
+            @foreach (var action in Enum.GetValues<AuditAction>())
+            {
+                <option value="@action">@action</option>
+            }
+        </select>
+    </label>
+    <label>
+        対象に含む
+        <input @bind="_targetContains" placeholder="NodeId / DeviceId" />
+    </label>
+    <button disabled="@_busy" @onclick="LoadAsync">検索</button>
+    <span class="hint">@_records.Count 件</span>
+</div>
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th>日時 (UTC)</th>
+            <th>操作</th>
+            <th>実行者</th>
+            <th>対象</th>
+            <th>成否</th>
+            <th>状態コード</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var record in _records)
+        {
+            <tr>
+                <td>@record.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
+                <td>@record.Action</td>
+                <td>@(record.Actor ?? "-")</td>
+                <td>@(record.Target ?? "-")</td>
+                <td class="@(record.Success ? "ok" : "bad")">@(record.Success ? "成功" : "失敗")</td>
+                <td>@(record.StatusCode ?? "-")</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private IReadOnlyList<AuditRecord> _records = [];
+    private string _actionFilter = "";
+    private string _targetContains = "";
+    private bool _busy;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        try
+        {
+            var query = new AuditQuery
+            {
+                Action = string.IsNullOrEmpty(_actionFilter) ? null : Enum.Parse<AuditAction>(_actionFilter),
+                TargetContains = string.IsNullOrWhiteSpace(_targetContains) ? null : _targetContains.Trim(),
+                Limit = 200,
+            };
+            _records = await AuditLog.QueryAsync(query, CancellationToken.None);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

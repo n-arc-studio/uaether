@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Uaether.AddressSpace\Uaether.AddressSpace.csproj" />
+    <ProjectReference Include="..\Uaether.Audit\Uaether.Audit.csproj" />
     <ProjectReference Include="..\Uaether.Transforms\Uaether.Transforms.csproj" />
     <ProjectReference Include="..\Uaether.Drivers.Abstractions\Uaether.Drivers.Abstractions.csproj" />
     <ProjectReference Include="..\Uaether.Scripting\Uaether.Scripting.csproj" />

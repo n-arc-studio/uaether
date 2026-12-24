@@ -225,7 +225,7 @@
         {
             var result = await Backend.ApplyEditAsync(
                 new EditRequest(EditOperationKind.Remove, _revision, _selected, Cascade: _cascade),
-                CancellationToken.None);
+                CancellationToken.None, "ui");
             ShowEdit(result);
         }
         finally
@@ -247,7 +247,7 @@
         {
             var result = await Backend.ApplyEditAsync(
                 new EditRequest(EditOperationKind.Move, _revision, _selected, _moveTarget),
-                CancellationToken.None);
+                CancellationToken.None, "ui");
             ShowEdit(result);
         }
         finally
@@ -269,7 +269,7 @@
         {
             var result = await Backend.ApplyEditAsync(
                 new EditRequest(EditOperationKind.Modify, _revision, _selected, XmlFragment: _fragment),
-                CancellationToken.None);
+                CancellationToken.None, "ui");
             ShowEdit(result);
         }
         finally
@@ -343,7 +343,7 @@
                     _revision,
                     ParentNodeId: string.IsNullOrEmpty(_selected) ? null : _selected,
                     XmlFragment: fragment),
-                CancellationToken.None);
+                CancellationToken.None, "ui");
             ShowEdit(result);
             if (result.Diagnostics.Count == 0)
             {
@@ -364,7 +364,7 @@
         _busy = true;
         try
         {
-            var result = await Backend.UndoAsync(CancellationToken.None);
+            var result = await Backend.UndoAsync(CancellationToken.None, "ui");
             ShowEdit(result);
         }
         finally
@@ -378,7 +378,7 @@
         _busy = true;
         try
         {
-            var result = await Backend.RedoAsync(CancellationToken.None);
+            var result = await Backend.RedoAsync(CancellationToken.None, "ui");
             ShowEdit(result);
         }
         finally

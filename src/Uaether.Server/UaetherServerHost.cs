@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
 using Opc.Ua.Configuration;
+using Uaether.Audit;
 
 namespace Uaether.Server;
 
@@ -21,6 +22,7 @@ public sealed class UaetherServerHost : IAsyncDisposable
     private readonly UaetherServerOptions _options;
     private readonly UaetherNodeManagerFactory _nodeManagerFactory;
     private readonly ILogger _logger;
+    private readonly IAuditLogService? _auditLog;
     private ApplicationInstance? _application;
     private UaetherServer? _server;
 
@@ -28,14 +30,17 @@ public sealed class UaetherServerHost : IAsyncDisposable
     /// <param name="options">サーバー設定。</param>
     /// <param name="nodeManagerFactory">アドレス空間のノードマネージャー。</param>
     /// <param name="logger">ロガー。</param>
+    /// <param name="auditLog">監査ログサービス。指定時は OPC UA 標準監査イベントを有効にする（→ Issue #3）。</param>
     public UaetherServerHost(
         UaetherServerOptions options,
         UaetherNodeManagerFactory nodeManagerFactory,
-        ILogger logger)
+        ILogger logger,
+        IAuditLogService? auditLog = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _nodeManagerFactory = nodeManagerFactory ?? throw new ArgumentNullException(nameof(nodeManagerFactory));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _auditLog = auditLog;
     }
 
     /// <summary>OPC UA サーバーを起動する。</summary>
@@ -89,6 +94,12 @@ public sealed class UaetherServerHost : IAsyncDisposable
             .SetAddAppCertToTrustedStore(false)
             .CreateAsync(cancellationToken)
             .ConfigureAwait(false);
+
+        // 監査有効時は OPC UA 標準監査イベントをアドレス空間へ公開する（→ Issue #3 / §8.4.7）。
+        if (_auditLog is not null)
+        {
+            configuration.ServerConfiguration.AuditingEnabled = true;
+        }
 
         // PKI が空の新規インストールでは自己証明書が未作成のため、
         // セッション確立時に CertificateValidator が NRE になる。先に生成する。

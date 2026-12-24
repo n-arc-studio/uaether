@@ -119,7 +119,7 @@
         _calling = true;
         try
         {
-            var status = await Backend.CallMethodAsync(method.NodeId, CancellationToken.None);
+            var status = await Backend.CallMethodAsync(method.NodeId, CancellationToken.None, "ui");
             _lastResult = new MethodResult(method.NodeId, status.IsGood, status.ToString());
         }
         catch (Exception ex)

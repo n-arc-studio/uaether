@@ -105,6 +105,8 @@ internal static class GrpcMapping
 /// <summary><see cref="AddressSpaceService"/> の実装。</summary>
 public sealed class AddressSpaceGrpcService(UaetherBackend backend) : AddressSpaceService.AddressSpaceServiceBase
 {
+    private const string AuditActor = "grpc";
+
     /// <inheritdoc />
     public override Task<AddressSpaceSnapshot> GetAddressSpace(Empty request, ServerCallContext context)
     {
@@ -152,7 +154,7 @@ public sealed class AddressSpaceGrpcService(UaetherBackend backend) : AddressSpa
         ImportResult result = request.Format switch
         {
             ImportRequest.Types.Format.UaetherXml or ImportRequest.Types.Format.Nodeset2
-                => await backend.ImportXmlCoreAsync(content, request.DryRun, context.CancellationToken).ConfigureAwait(false),
+                => await backend.ImportXmlCoreAsync(content, request.DryRun, context.CancellationToken, AuditActor).ConfigureAwait(false),
             ImportRequest.Types.Format.Csv
                 => await backend.ImportCsvCoreAsync(
                     content,
@@ -193,7 +195,7 @@ public sealed class AddressSpaceGrpcService(UaetherBackend backend) : AddressSpa
 
         var result = await backend.ApplyEditAsync(
             new EditRequest(kind, (int)request.ExpectedRevision.Value, nodeId, parentNodeId, xmlFragment, cascade),
-            context.CancellationToken).ConfigureAwait(false);
+            context.CancellationToken, AuditActor).ConfigureAwait(false);
 
         // 業務エラーは UaetherError details へ（→ §5.3.1 / Issue #10）
         var conflict = result.Diagnostics.FirstOrDefault(d => d.Code == "REVISION_CONFLICT");
@@ -217,6 +219,7 @@ public sealed class AddressSpaceGrpcService(UaetherBackend backend) : AddressSpa
 /// <summary><see cref="TelemetryService"/> の実装。</summary>
 public sealed class TelemetryGrpcService(UaetherBackend backend) : TelemetryService.TelemetryServiceBase
 {
+    private const string AuditActor = "grpc";
     /// <inheritdoc />
     public override async Task Subscribe(SubscribeRequest request, IServerStreamWriter<DataUpdate> responseStream, ServerCallContext context)
     {
@@ -267,7 +270,7 @@ public sealed class TelemetryGrpcService(UaetherBackend backend) : TelemetryServ
             var result = await backend.WriteAsync(
                 GrpcMapping.ToCore(value.NodeId.Value),
                 GrpcMapping.FromProto(value)!,
-                context.CancellationToken).ConfigureAwait(false);
+                context.CancellationToken, AuditActor).ConfigureAwait(false);
             response.Results.Add(GrpcMapping.ToProto(result));
         }
 
@@ -278,6 +281,7 @@ public sealed class TelemetryGrpcService(UaetherBackend backend) : TelemetryServ
 /// <summary><see cref="DeviceService"/> の実装。</summary>
 public sealed class DeviceGrpcService(UaetherBackend backend) : DeviceService.DeviceServiceBase
 {
+    private const string AuditActor = "grpc";
     /// <inheritdoc />
     public override Task<DeviceList> ListDevices(Empty request, ServerCallContext context)
     {
@@ -289,14 +293,14 @@ public sealed class DeviceGrpcService(UaetherBackend backend) : DeviceService.De
     /// <inheritdoc />
     public override async Task<ConnectResponse> ConnectDevice(ConnectRequest request, ServerCallContext context)
     {
-        await backend.ConnectDeviceAsync(request.DeviceId, context.CancellationToken).ConfigureAwait(false);
+        await backend.ConnectDeviceAsync(request.DeviceId, context.CancellationToken, AuditActor).ConfigureAwait(false);
         return new ConnectResponse { Device = ToProto(backend.GetDevices().First(d => d.DeviceId == request.DeviceId)) };
     }
 
     /// <inheritdoc />
     public override async Task<Empty> DisconnectDevice(DisconnectRequest request, ServerCallContext context)
     {
-        await backend.DisconnectDeviceAsync(request.DeviceId, context.CancellationToken).ConfigureAwait(false);
+        await backend.DisconnectDeviceAsync(request.DeviceId, context.CancellationToken, AuditActor).ConfigureAwait(false);
         return new Empty();
     }
 
@@ -320,6 +324,7 @@ public sealed class DeviceGrpcService(UaetherBackend backend) : DeviceService.De
 /// <summary><see cref="MethodService"/> の実装。</summary>
 public sealed class MethodGrpcService(UaetherBackend backend, CallProgressTracker progressTracker) : MethodService.MethodServiceBase
 {
+    private const string AuditActor = "grpc";
     /// <inheritdoc />
     public override async Task<CallMethodResponse> Call(CallMethodRequest request, ServerCallContext context)
     {
@@ -336,7 +341,7 @@ public sealed class MethodGrpcService(UaetherBackend backend, CallProgressTracke
             progress?.Report(50f, "method.call.executing");
             var status = await backend.CallMethodAsync(
                 GrpcMapping.ToCore(request.MethodNodeId.Value),
-                context.CancellationToken).ConfigureAwait(false);
+                context.CancellationToken, AuditActor).ConfigureAwait(false);
             response.Status = GrpcMapping.ToProto(status);
             response.StatusMessage = status.ToString();
             progress?.Complete(status.IsGood);

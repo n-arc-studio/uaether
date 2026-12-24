@@ -34,6 +34,14 @@
         "NodeIdMapPath": { "type": ["string", "null"] }
       }
     },
+    "Audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Path": { "type": "string", "minLength": 1 },
+        "EnableHashChain": { "type": "boolean" }
+      }
+    },
     "Devices": {
       "type": "array",
       "items": {

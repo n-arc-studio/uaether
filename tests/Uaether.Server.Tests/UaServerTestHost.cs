@@ -5,6 +5,7 @@ using Opc.Ua;
 using Opc.Ua.Client;
 using Opc.Ua.Configuration;
 using Uaether.AddressSpace;
+using Uaether.Audit;
 using Uaether.Drivers.Abstractions;
 
 namespace Uaether.Server.Tests;
@@ -25,7 +26,8 @@ internal sealed class UaServerTestHost : IAsyncDisposable
         string protocol,
         TimeSpan? defaultSamplingInterval = null,
         int? maxNotificationQueueSize = null,
-        bool useSecurity = false)
+        bool useSecurity = false,
+        IAuditLogService? auditLog = null)
     {
         UseSecurity = useSecurity;
         Port = FreePort();
@@ -55,8 +57,9 @@ internal sealed class UaServerTestHost : IAsyncDisposable
             model,
             registry,
             options.DefaultSamplingInterval,
-            NullLogger.Instance);
-        _serverHost = new UaetherServerHost(options, nodeManagerFactory, NullLogger.Instance);
+            NullLogger.Instance,
+            auditLog);
+        _serverHost = new UaetherServerHost(options, nodeManagerFactory, NullLogger.Instance, auditLog);
     }
 
     /// <summary>SignAndEncrypt で接続するか。</summary>

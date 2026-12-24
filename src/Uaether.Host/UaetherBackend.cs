@@ -10,6 +10,7 @@ using Uaether.Core;
 using Uaether.Drivers.Abstractions;
 using Uaether.Drivers.Modbus;
 using Uaether.Drivers.Virtual;
+using Uaether.Audit;
 using Uaether.Server;
 using Uaether.Transforms;
 
@@ -119,6 +120,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<UaetherBackend> _logger;
     private readonly IConfiguration _configuration;
+    private readonly IAuditLogService? _auditLog;
     private readonly string _schemaPath;
     private readonly string? _nodeIdMapPath;
     private readonly SemaphoreSlim _reloadLock = new(1, 1);
@@ -143,11 +145,15 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     private int _revision;
 
     /// <summary>バックエンドを作成する。</summary>
-    public UaetherBackend(IConfiguration configuration, ILoggerFactory loggerFactory)
+    /// <param name="configuration">設定。</param>
+    /// <param name="loggerFactory">ロガーファクトリ。</param>
+    /// <param name="auditLog">監査ログサービス。null の場合監査記録は行わない（→ Issue #3）。</param>
+    public UaetherBackend(IConfiguration configuration, ILoggerFactory loggerFactory, IAuditLogService? auditLog = null)
     {
         _configuration = configuration;
         _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<UaetherBackend>();
+        _auditLog = auditLog;
         _schemaPath = Path.Combine(AppContext.BaseDirectory, "schemas", "uaether-sugar.xsd");
         _nodeIdMapPath = configuration["Uaether:AddressSpace:NodeIdMapPath"];
         if (!string.IsNullOrWhiteSpace(_nodeIdMapPath))
@@ -277,8 +283,9 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     /// <param name="xml">インポートする XML。</param>
     /// <param name="dryRun">true なら検証と差分集計のみで適用しない。</param>
     /// <param name="cancellationToken">取り消し。</param>
+    /// <param name="actor">実行者の認証 ID（監査用、→ Issue #3）。</param>
     /// <returns>差分集計付きインポート結果。</returns>
-    public async Task<ImportResult> ImportXmlCoreAsync(string xml, bool dryRun, CancellationToken cancellationToken)
+    public async Task<ImportResult> ImportXmlCoreAsync(string xml, bool dryRun, CancellationToken cancellationToken, string? actor = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(xml);
         AddressSpaceModel model;
@@ -288,6 +295,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         }
         catch (Exception ex) when (ex is SugarParseException or AddressSpaceException or FormatException)
         {
+            Audit(AuditAction.ConfigChange, actor: actor, success: false, statusCode: "PARSE_ERROR", details: ex.Message);
             return new ImportResult(Revision, [new Diagnostic(DiagnosticSeverity.Error, "PARSE_ERROR", ex.Message, null)], 0, 0, 0);
         }
 
@@ -304,7 +312,15 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             await TeardownAsync().ConfigureAwait(false);
             _currentXml = xml;
             await ReloadCoreAsync(model, xml, cancellationToken).ConfigureAwait(false);
+            Audit(AuditAction.ConfigChange,
+                actor: actor,
+                details: JsonSerializer.Serialize(new { added, modified, skipped, revision = Revision }));
             return new ImportResult(Revision, [], added, modified, skipped);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Audit(AuditAction.ConfigChange, actor: actor, success: false, statusCode: ex.GetType().Name, details: ex.Message);
+            throw;
         }
         finally
         {
@@ -360,10 +376,15 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     }
 
     /// <summary>ノード単位の編集を適用する（楽観的ロック、→ DESIGN.md §5.3.1）。</summary>
-    public async Task<EditResult> ApplyEditAsync(EditRequest request, CancellationToken cancellationToken)
+    /// <param name="request">編集リクエスト。</param>
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <param name="actor">実行者の認証 ID（監査用、→ Issue #3）。</param>
+    public async Task<EditResult> ApplyEditAsync(EditRequest request, CancellationToken cancellationToken, string? actor = null)
     {
+        var editDetails = JsonSerializer.Serialize(new { kind = request.Kind.ToString(), nodeId = request.NodeId });
         if (request.ExpectedRevision != Revision)
         {
+            Audit(AuditAction.ConfigChange, request.NodeId, actor, success: false, statusCode: "REVISION_CONFLICT", details: editDetails);
             return new EditResult(Revision,
             [
                 new Diagnostic(DiagnosticSeverity.Error, "REVISION_CONFLICT",
@@ -378,6 +399,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         }
         catch (Exception ex) when (ex is System.Xml.XmlException or FormatException or InvalidOperationException or KeyNotFoundException)
         {
+            Audit(AuditAction.ConfigChange, request.NodeId, actor, success: false, statusCode: "EDIT_ERROR", details: $"{editDetails} / {ex.Message}");
             return new EditResult(Revision,
             [
                 new Diagnostic(DiagnosticSeverity.Error, "EDIT_ERROR", ex.Message, null),
@@ -387,6 +409,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         var diagnostics = Validate(newXml);
         if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
         {
+            Audit(AuditAction.ConfigChange, request.NodeId, actor, success: false, statusCode: "VALIDATION_ERROR", details: editDetails);
             return new EditResult(Revision, diagnostics);
         }
 
@@ -398,7 +421,13 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             await TeardownAsync().ConfigureAwait(false);
             _currentXml = newXml;
             await ReloadCoreAsync(model, newXml, cancellationToken).ConfigureAwait(false);
+            Audit(AuditAction.ConfigChange, request.NodeId ?? request.ParentNodeId, actor, details: $"{editDetails} / revision={Revision}");
             return new EditResult(Revision, diagnostics);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Audit(AuditAction.ConfigChange, request.NodeId, actor, success: false, statusCode: ex.GetType().Name, details: editDetails);
+            throw;
         }
         finally
         {
@@ -407,13 +436,16 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     }
 
     /// <summary>直前の編集を取り消す（→ Issue #6）。成功時は新リビジョンで復元する。</summary>
-    public async Task<EditResult> UndoAsync(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <param name="actor">実行者の認証 ID（監査用、→ Issue #3）。</param>
+    public async Task<EditResult> UndoAsync(CancellationToken cancellationToken, string? actor = null)
     {
         await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (_undoStack.Count == 0)
             {
+                Audit(AuditAction.ConfigChange, actor: actor, success: false, statusCode: "UNDO_EMPTY", details: JsonSerializer.Serialize(new { operation = "undo" }));
                 return new EditResult(Revision,
                 [
                     new Diagnostic(DiagnosticSeverity.Error, "UNDO_EMPTY",
@@ -424,7 +456,9 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             var target = _undoStack[^1];
             _undoStack.RemoveAt(_undoStack.Count - 1);
             _redoStack.Add(_currentXml);
-            return await RestoreSnapshotAsync(target, cancellationToken).ConfigureAwait(false);
+            var result = await RestoreSnapshotAsync(target, cancellationToken).ConfigureAwait(false);
+            Audit(AuditAction.ConfigChange, actor: actor, details: JsonSerializer.Serialize(new { operation = "undo", revision = result.Revision }));
+            return result;
         }
         finally
         {
@@ -433,13 +467,16 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     }
 
     /// <summary>取り消した編集をやり直す（→ Issue #6）。成功時は新リビジョンで復元する。</summary>
-    public async Task<EditResult> RedoAsync(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <param name="actor">実行者の認証 ID（監査用、→ Issue #3）。</param>
+    public async Task<EditResult> RedoAsync(CancellationToken cancellationToken, string? actor = null)
     {
         await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (_redoStack.Count == 0)
             {
+                Audit(AuditAction.ConfigChange, actor: actor, success: false, statusCode: "REDO_EMPTY", details: JsonSerializer.Serialize(new { operation = "redo" }));
                 return new EditResult(Revision,
                 [
                     new Diagnostic(DiagnosticSeverity.Error, "REDO_EMPTY",
@@ -450,7 +487,9 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             var target = _redoStack[^1];
             _redoStack.RemoveAt(_redoStack.Count - 1);
             _undoStack.Add(_currentXml);
-            return await RestoreSnapshotAsync(target, cancellationToken).ConfigureAwait(false);
+            var result = await RestoreSnapshotAsync(target, cancellationToken).ConfigureAwait(false);
+            Audit(AuditAction.ConfigChange, actor: actor, details: JsonSerializer.Serialize(new { operation = "redo", revision = result.Revision }));
+            return result;
         }
         finally
         {
@@ -573,70 +612,95 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     }
 
     /// <summary>変数に値を書く（Outbound 変換経由、→ §4.6.4）。</summary>
-    public async Task<StatusCode> WriteAsync(NodeId nodeId, object value, CancellationToken cancellationToken)
+    /// <param name="nodeId">対象ノード。</param>
+    /// <param name="value">書く値。</param>
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <param name="actor">実行者の認証 ID（監査用、→ Issue #3）。</param>
+    public async Task<StatusCode> WriteAsync(NodeId nodeId, object value, CancellationToken cancellationToken, string? actor = null)
     {
         var entry = _model.FindNode(nodeId) ?? throw new KeyNotFoundException($"NodeId {nodeId} が見つかりません。");
+        var target = AuditTarget(entry);
+        var oldValue = _liveValues.GetValueOrDefault(nodeId)?.Value?.ToString();
         if ((entry.AccessLevel & AccessLevel.CurrentWrite) == 0)
         {
+            AuditWrite(target, actor, oldValue, value, StatusCode.BadNotWritable);
             return StatusCode.BadNotWritable;
         }
 
         if (entry.DriverMapping is null)
         {
+            AuditWrite(target, actor, oldValue, value, StatusCode.BadWriteNotSupported);
             return StatusCode.BadWriteNotSupported;
         }
 
         if (!_outboundPipelines.TryGetValue(nodeId, out var outbound) || outbound.Length == 0)
         {
+            AuditWrite(target, actor, oldValue, value, StatusCode.BadWriteNotSupported);
             return StatusCode.BadWriteNotSupported;
         }
 
         if (!_registry.TryGet(entry.DriverMapping.DeviceId, out var registration) ||
             registration.Driver is not IWritableDriver writable)
         {
+            AuditWrite(target, actor, oldValue, value, StatusCode.BadNoCommunication);
             return StatusCode.BadNoCommunication;
         }
 
         var transformed = ApplyPipelines(new DataValue(value), outbound);
         if (!transformed.StatusCode.IsUsable)
         {
+            AuditWrite(target, actor, oldValue, value, transformed.StatusCode);
             return transformed.StatusCode;
         }
 
-        var mapping = CreateMapping(entry);
-        var result = await writable.WriteAsync(mapping, transformed.Value!, cancellationToken).ConfigureAwait(false);
+        var result = await writable.WriteAsync(CreateMapping(entry), transformed.Value!, cancellationToken).ConfigureAwait(false);
         if (result.IsGood)
         {
             _liveValues[nodeId] = new DataValue(value);
             RaiseValues([new LiveValueUpdate(nodeId, _liveValues[nodeId])]);
         }
 
+        AuditWrite(target, actor, oldValue, value, result);
         return result;
     }
 
     /// <summary>メソッドを呼び出す（方式 A: DriverMapping.WriteValue、→ §8.4.11.2）。</summary>
-    public async Task<StatusCode> CallMethodAsync(NodeId methodNodeId, CancellationToken cancellationToken)
+    /// <param name="methodNodeId">メソッドノード ID。</param>
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <param name="actor">実行者の認証 ID（監査用、→ Issue #3）。</param>
+    public async Task<StatusCode> CallMethodAsync(NodeId methodNodeId, CancellationToken cancellationToken, string? actor = null)
     {
-        var entry = _model.FindNode(methodNodeId) ?? throw new KeyNotFoundException($"NodeId {methodNodeId} が見つかりません。");
+        var entry = _model.FindNode(methodNodeId);
+        if (entry is null)
+        {
+            Audit(AuditAction.Call, methodNodeId.ToString(), actor, success: false, statusCode: "NODE_NOT_FOUND");
+            throw new KeyNotFoundException($"NodeId {methodNodeId} が見つかりません。");
+        }
+
+        var target = AuditTarget(entry);
         if (entry.NodeClass != NodeClass.Method)
         {
+            Audit(AuditAction.Call, target, actor, success: false, statusCode: StatusCode.BadNotSupported.ToString());
             return StatusCode.BadNotSupported;
         }
 
         if (entry.DriverMapping is null)
         {
+            Audit(AuditAction.Call, target, actor, success: false, statusCode: StatusCode.BadNotSupported.ToString());
             return StatusCode.BadNotSupported;
         }
 
         if (!_registry.TryGet(entry.DriverMapping.DeviceId, out var registration) ||
             registration.Driver is not IWritableDriver writable)
         {
+            Audit(AuditAction.Call, target, actor, success: false, statusCode: StatusCode.BadNoCommunication.ToString());
             return StatusCode.BadNoCommunication;
         }
 
-        var target = entry.DriverMapping.WriteTarget ?? entry.DriverMapping.Address;
-        if (target is null || entry.DriverMapping.WriteValue is null)
+        var writeTarget = entry.DriverMapping.WriteTarget ?? entry.DriverMapping.Address;
+        if (writeTarget is null || entry.DriverMapping.WriteValue is null)
         {
+            Audit(AuditAction.Call, target, actor, success: false, statusCode: StatusCode.BadNotSupported.ToString());
             return StatusCode.BadNotSupported;
         }
 
@@ -645,7 +709,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         {
             NodeId = entry.NodeId,
             DeviceId = entry.DriverMapping.DeviceId,
-            Address = target,
+            Address = writeTarget,
             RegisterType = entry.DriverMapping.RegisterType,
             DataType = entry.DriverMapping.DataType,
             ByteOrder = entry.DriverMapping.ByteOrder,
@@ -655,17 +719,19 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         {
             // 書き込み先と同じアドレスを持つ Variable のライブ値を更新する
             foreach (var variable in _model.Nodes
-                .Where(n => n.IsVariable && n.DriverMapping?.Address == target))
+                .Where(n => n.IsVariable && n.DriverMapping?.Address == writeTarget))
             {
                 _liveValues[variable.NodeId] = new DataValue(value);
             }
 
             RaiseValues(_model.Nodes
-                .Where(n => n.IsVariable && n.DriverMapping?.Address == target)
+                .Where(n => n.IsVariable && n.DriverMapping?.Address == writeTarget)
                 .Select(n => new LiveValueUpdate(n.NodeId, _liveValues[n.NodeId]))
                 .ToArray());
         }
 
+        Audit(AuditAction.Call, target, actor, newValue: value?.ToString(), success: result.IsGood,
+            statusCode: result.IsGood ? null : result.ToString());
         return result;
     }
 
@@ -679,17 +745,41 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     };
 
     /// <summary>デバイスを接続する。</summary>
-    public async Task ConnectDeviceAsync(string deviceId, CancellationToken cancellationToken)
+    /// <param name="deviceId">デバイス ID。</param>
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <param name="actor">実行者の認証 ID（監査用、→ Issue #3）。</param>
+    public async Task ConnectDeviceAsync(string deviceId, CancellationToken cancellationToken, string? actor = null)
     {
-        var registration = GetRegistration(deviceId);
-        await registration.Driver.ConnectAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var registration = GetRegistration(deviceId);
+            await registration.Driver.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            Audit(AuditAction.Connect, deviceId, actor);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Audit(AuditAction.Connect, deviceId, actor, success: false, statusCode: ex.GetType().Name, details: ex.Message);
+            throw;
+        }
     }
 
     /// <summary>デバイスを切断する。</summary>
-    public async Task DisconnectDeviceAsync(string deviceId, CancellationToken cancellationToken)
+    /// <param name="deviceId">デバイス ID。</param>
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <param name="actor">実行者の認証 ID（監査用、→ Issue #3）。</param>
+    public async Task DisconnectDeviceAsync(string deviceId, CancellationToken cancellationToken, string? actor = null)
     {
-        var registration = GetRegistration(deviceId);
-        await registration.Driver.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var registration = GetRegistration(deviceId);
+            await registration.Driver.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+            Audit(AuditAction.Disconnect, deviceId, actor);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Audit(AuditAction.Disconnect, deviceId, actor, success: false, statusCode: ex.GetType().Name, details: ex.Message);
+            throw;
+        }
     }
 
     /// <summary>ライブ値更新を購読する。</summary>
@@ -727,6 +817,33 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
 
         return registration;
     }
+
+    /// <summary>監査ログへ記録する（→ Issue #3 / §9.3）。監査サービス未設定時は no-op。</summary>
+    private void Audit(
+        AuditAction action,
+        string? target = null,
+        string? actor = null,
+        string? oldValue = null,
+        string? newValue = null,
+        bool success = true,
+        string? statusCode = null,
+        string? details = null)
+    {
+        _auditLog?.Log(new AuditEntry(action, target, actor, oldValue, newValue, success, statusCode, details));
+    }
+
+    /// <summary>書込み監査を記録する（→ §9.3「書込み監査は無効化できない」）。</summary>
+    private void AuditWrite(string target, string? actor, string? oldValue, object newValue, StatusCode statusCode)
+    {
+        Audit(AuditAction.Write, target, actor,
+            oldValue: oldValue,
+            newValue: newValue.ToString(),
+            success: statusCode.IsGood,
+            statusCode: statusCode.IsGood ? null : statusCode.ToString());
+    }
+
+    /// <summary>監査ログ用の対象表記（NodeId + 表示名）。</summary>
+    private static string AuditTarget(NodeEntry entry) => $"{entry.NodeId} ({entry.DisplayName.Text})";
 
     /// <summary>ルート要素が <c>UANodeSet</c> なら NodeSet2 と判定する（→ §4.1 / Issue #11）。</summary>
     private static bool IsNodeSet2(string xml)
@@ -846,11 +963,13 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             model,
             _registry,
             serverOptions.DefaultSamplingInterval,
-            _loggerFactory.CreateLogger<UaetherNodeManager>());
+            _loggerFactory.CreateLogger<UaetherNodeManager>(),
+            _auditLog);
         var host = new UaetherServerHost(
             serverOptions,
             nodeManagerFactory,
-            _loggerFactory.CreateLogger<UaetherServerHost>());
+            _loggerFactory.CreateLogger<UaetherServerHost>(),
+            _auditLog);
         try
         {
             await host.StartAsync(cancellationToken).ConfigureAwait(false);

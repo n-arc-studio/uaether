@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Uaether.AddressSpace/Uaether.AddressSpace.csproj" />
+    <Project Path="src/Uaether.Audit/Uaether.Audit.csproj" />
     <Project Path="src/Uaether.Cli/Uaether.Cli.csproj" />
     <Project Path="src/Uaether.Core/Uaether.Core.csproj" />
     <Project Path="src/Uaether.Drivers.Abstractions/Uaether.Drivers.Abstractions.csproj" />
@@ -13,6 +14,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Uaether.AddressSpace.Tests/Uaether.AddressSpace.Tests.csproj" />
+    <Project Path="tests/Uaether.Audit.Tests/Uaether.Audit.Tests.csproj" />
     <Project Path="tests/Uaether.Core.Tests/Uaether.Core.Tests.csproj" />
     <Project Path="tests/Uaether.Drivers.Tests/Uaether.Drivers.Tests.csproj" />
     <Project Path="tests/Uaether.Host.Tests/Uaether.Host.Tests.csproj" />

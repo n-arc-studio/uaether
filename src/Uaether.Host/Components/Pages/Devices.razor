@@ -51,11 +51,11 @@
         {
             if (device.State == Uaether.Drivers.Abstractions.DriverConnectionState.Connected)
             {
-                await Backend.DisconnectDeviceAsync(device.DeviceId, CancellationToken.None);
+                await Backend.DisconnectDeviceAsync(device.DeviceId, CancellationToken.None, "ui");
             }
             else
             {
-                await Backend.ConnectDeviceAsync(device.DeviceId, CancellationToken.None);
+                await Backend.ConnectDeviceAsync(device.DeviceId, CancellationToken.None, "ui");
             }
         }
         finally

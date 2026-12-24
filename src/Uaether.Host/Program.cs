@@ -1,4 +1,5 @@
 using Serilog;
+using Uaether.Audit;
 using Uaether.Host;
 using Uaether.Host.Components;
 
@@ -20,6 +21,16 @@ if (configErrors.Count > 0)
     throw new InvalidOperationException(
         $"uaether の設定が不正です（appsettings.json / 環境変数）。{Environment.NewLine}{message}");
 }
+
+// 監査ログ基盤（→ Issue #3 / §9.3）。書込み/設定変更/Method 監査は無効化できないため既定で有効
+var auditPath = builder.Configuration["Uaether:Audit:Path"] ?? Path.Combine(AppContext.BaseDirectory, "data", "audit.db");
+builder.Services.AddSingleton<IAuditStore>(new SqliteAuditStore(
+    auditPath,
+    new SqliteAuditStoreOptions
+    {
+        EnableHashChain = builder.Configuration.GetValue("Uaether:Audit:EnableHashChain", false),
+    }));
+builder.Services.AddSingleton<IAuditLogService, AuditLogService>();
 
 builder.Services.AddSingleton<UaetherBackend>();
 builder.Services.AddSingleton<CallProgressTracker>();
