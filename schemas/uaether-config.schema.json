@@ -42,6 +42,16 @@
         "EnableHashChain": { "type": "boolean" }
       }
     },
+    "Diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "MemoryLimitMb": { "type": "integer", "minimum": 0 },
+        "WarningPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "CriticalPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "SampleIntervalMs": { "type": "integer", "minimum": 0 }
+      }
+    },
     "Devices": {
       "type": "array",
       "items": {

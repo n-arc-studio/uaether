@@ -27,7 +27,8 @@ internal sealed class UaServerTestHost : IAsyncDisposable
         TimeSpan? defaultSamplingInterval = null,
         int? maxNotificationQueueSize = null,
         bool useSecurity = false,
-        IAuditLogService? auditLog = null)
+        IAuditLogService? auditLog = null,
+        IResourceGuard? resourceGuard = null)
     {
         UseSecurity = useSecurity;
         Port = FreePort();
@@ -58,7 +59,8 @@ internal sealed class UaServerTestHost : IAsyncDisposable
             registry,
             options.DefaultSamplingInterval,
             NullLogger.Instance,
-            auditLog);
+            auditLog,
+            resourceGuard);
         _serverHost = new UaetherServerHost(options, nodeManagerFactory, NullLogger.Instance, auditLog);
     }
 

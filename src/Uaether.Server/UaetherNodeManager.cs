@@ -39,6 +39,8 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     private readonly ILogger _logger;
     private readonly TimeSpan _samplingInterval;
     private readonly IAuditLogService? _auditLog;
+    private readonly IResourceGuard? _resourceGuard;
+    private readonly IServerInternal _server;
     private readonly ConcurrentDictionary<UaNodeId, VariableBinding> _bindings = [];
 
     /// <summary>ノードマネージャーを作成する。</summary>
@@ -49,6 +51,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     /// <param name="samplingInterval">既定のサンプリング間隔。</param>
     /// <param name="logger">ロガー。</param>
     /// <param name="auditLog">監査ログサービス。null の場合 DB 記録は行わない（→ Issue #3）。</param>
+    /// <param name="resourceGuard">リソース保護。null の場合 Backpressure を行わない（→ Issue #28）。</param>
     public UaetherNodeManager(
         IServerInternal server,
         ApplicationConfiguration configuration,
@@ -56,7 +59,8 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         IDeviceRegistry devices,
         TimeSpan samplingInterval,
         ILogger logger,
-        IAuditLogService? auditLog = null)
+        IAuditLogService? auditLog = null,
+        IResourceGuard? resourceGuard = null)
         : base(server, configuration, GetNamespaceUris(model))
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -69,6 +73,42 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         _samplingInterval = samplingInterval;
         _logger = logger;
         _auditLog = auditLog;
+        _resourceGuard = resourceGuard;
+        _server = server;
+    }
+
+    /// <summary>アクティブなセッション数（診断用、→ Issue #28）。</summary>
+    public int ActiveSessionCount
+    {
+        get
+        {
+            try
+            {
+                return _server.SessionManager.GetSessions().Count;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or NullReferenceException)
+            {
+                return 0;
+            }
+        }
+    }
+
+    /// <summary>アクティブな MonitoredItem 数の合計（診断用、→ Issue #28）。</summary>
+    public int ActiveMonitoredItemCount
+    {
+        get
+        {
+            var total = 0;
+            foreach (var binding in _bindings.Values)
+            {
+                lock (binding.DriverSync)
+                {
+                    total += binding.ActiveMonitoredItemCount;
+                }
+            }
+
+            return total;
+        }
     }
 
     /// <summary>ドライバ購読を解除する。</summary>
@@ -639,6 +679,18 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         bool createDurable,
         MonitoredItemIdFactory monitoredItemIdFactory)
     {
+        // 警告水位では Sampling 間隔を間引く（→ §12.1）。SDK のネゴシエーション前に要求値を拡大する
+        var multiplier = _resourceGuard?.SamplingIntervalMultiplier ?? 1.0;
+        if (multiplier > 1.0)
+        {
+            foreach (var item in itemsToCreate)
+            {
+                item.RequestedParameters.SamplingInterval *= multiplier;
+            }
+
+            publishingInterval *= multiplier;
+        }
+
         base.CreateMonitoredItems(
             context,
             subscriptionId,
@@ -666,6 +718,48 @@ public sealed class UaetherNodeManager : CustomNodeManager2
                 EnsureDriverSubscription(binding);
             }
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// 危険水位では新規 MonitoredItem を拒否する（→ Issue #28 / §12.1）。
+    /// バッチ側 <see cref="CreateMonitoredItems"/> で errors を代入しても、項目が生成されない場合
+    /// SDK が Bad_NodeIdUnknown で上書きするため、SDK 自身の拒否経路である本フックで返す。
+    /// SDK 1.5.378 に Bad_ServerLimitExceeded の既定定数がないため Bad_ServerTooBusy を使う。
+    /// </remarks>
+    protected override ServiceResult CreateMonitoredItem(
+        ServerSystemContext context,
+        NodeHandle handle,
+        uint subscriptionId,
+        double publishingInterval,
+        DiagnosticsMasks diagnosticsMasks,
+        TimestampsToReturn timestampsToReturn,
+        MonitoredItemCreateRequest itemToCreate,
+        bool createDurable,
+        MonitoredItemIdFactory monitoredItemId,
+        out MonitoringFilterResult filterResult,
+        out IMonitoredItem monitoredItem)
+    {
+        if (_resourceGuard?.RejectNewMonitoredItems == true)
+        {
+            filterResult = null!;
+            monitoredItem = null!;
+            MonitoredItemHookLog(_logger, "RejectedByBackpressure", subscriptionId.ToString(CultureInfo.InvariantCulture), null);
+            return (ServiceResult)StatusCodes.BadServerTooBusy;
+        }
+
+        return base.CreateMonitoredItem(
+            context,
+            handle,
+            subscriptionId,
+            publishingInterval,
+            diagnosticsMasks,
+            timestampsToReturn,
+            itemToCreate,
+            createDurable,
+            monitoredItemId,
+            out filterResult,
+            out monitoredItem);
     }
 
     /// <inheritdoc />
@@ -1311,6 +1405,7 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
     private readonly TimeSpan _samplingInterval;
     private readonly ILogger _logger;
     private readonly IAuditLogService? _auditLog;
+    private readonly IResourceGuard? _resourceGuard;
     private readonly StringCollection _namespaceUris;
 
     /// <summary>ノードマネージャーファクトリを作成する。</summary>
@@ -1319,18 +1414,21 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
     /// <param name="samplingInterval">既定のサンプリング間隔。</param>
     /// <param name="logger">ロガー。</param>
     /// <param name="auditLog">監査ログサービス。null の場合 DB 記録は行わない（→ Issue #3）。</param>
+    /// <param name="resourceGuard">リソース保護。null の場合 Backpressure を行わない（→ Issue #28）。</param>
     public UaetherNodeManagerFactory(
         AddressSpaceModel model,
         IDeviceRegistry devices,
         TimeSpan samplingInterval,
         ILogger logger,
-        IAuditLogService? auditLog = null)
+        IAuditLogService? auditLog = null,
+        IResourceGuard? resourceGuard = null)
     {
         _model = model;
         _devices = devices;
         _samplingInterval = samplingInterval;
         _logger = logger;
         _auditLog = auditLog;
+        _resourceGuard = resourceGuard;
         _model.Namespaces.Register("urn:uaether:config");
         _namespaceUris = [];
         for (uint index = 1; index < _model.Namespaces.Count; index++)
@@ -1341,6 +1439,12 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
 
     /// <summary>生成されたノードマネージャー。</summary>
     public UaetherNodeManager? NodeManager { get; private set; }
+
+    /// <summary>アクティブな MonitoredItem 数の合計（診断用、ノードマネージャー未生成時は 0、→ Issue #28）。</summary>
+    public int ActiveMonitoredItemCount => NodeManager?.ActiveMonitoredItemCount ?? 0;
+
+    /// <summary>アクティブなセッション数（診断用、ノードマネージャー未生成時は 0、→ Issue #28）。</summary>
+    public int ActiveSessionCount => NodeManager?.ActiveSessionCount ?? 0;
 
     /// <inheritdoc />
     public StringCollection NamespacesUris => _namespaceUris;
@@ -1355,7 +1459,8 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
             _devices,
             _samplingInterval,
             _logger,
-            _auditLog);
+            _auditLog,
+            _resourceGuard);
         return NodeManager;
     }
 

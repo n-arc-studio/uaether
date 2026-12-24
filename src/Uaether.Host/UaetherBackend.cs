@@ -44,7 +44,9 @@ public sealed record BackendDiagnostics(
     int DeviceOnline,
     int NodeCount,
     int Revision,
-    bool UaServerRunning);
+    bool UaServerRunning,
+    int SessionCount,
+    int MonitoredItemCount);
 
 /// <summary>ApplyEdit の操作種別（→ DESIGN.md §5.3.1）。</summary>
 public enum EditOperationKind
@@ -142,18 +144,26 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     private DeviceRegistry _registry = new();
     private IReadOnlyList<IDriver> _drivers = [];
     private UaetherServerHost? _serverHost;
+    private UaetherNodeManagerFactory? _nodeManagerFactory;
+    private readonly IResourceGuard? _resourceGuard;
     private int _revision;
 
     /// <summary>バックエンドを作成する。</summary>
     /// <param name="configuration">設定。</param>
     /// <param name="loggerFactory">ロガーファクトリ。</param>
     /// <param name="auditLog">監査ログサービス。null の場合監査記録は行わない（→ Issue #3）。</param>
-    public UaetherBackend(IConfiguration configuration, ILoggerFactory loggerFactory, IAuditLogService? auditLog = null)
+    /// <param name="resourceGuard">リソース保護。null の場合 Backpressure を行わない（→ Issue #28）。</param>
+    public UaetherBackend(
+        IConfiguration configuration,
+        ILoggerFactory loggerFactory,
+        IAuditLogService? auditLog = null,
+        IResourceGuard? resourceGuard = null)
     {
         _configuration = configuration;
         _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<UaetherBackend>();
         _auditLog = auditLog;
+        _resourceGuard = resourceGuard;
         _schemaPath = Path.Combine(AppContext.BaseDirectory, "schemas", "uaether-sugar.xsd");
         _nodeIdMapPath = configuration["Uaether:AddressSpace:NodeIdMapPath"];
         if (!string.IsNullOrWhiteSpace(_nodeIdMapPath))
@@ -244,7 +254,27 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             devices.Count(d => d.State == DriverConnectionState.Connected),
             _model.NodeCount,
             Revision,
-            UaServerRunning);
+            UaServerRunning,
+            _nodeManagerFactory?.ActiveSessionCount ?? 0,
+            _nodeManagerFactory?.ActiveMonitoredItemCount ?? 0);
+    }
+
+    /// <summary>アクティブな MonitoredItem 数（OPC UA サーバー未起動時は 0、→ Issue #28）。</summary>
+    public int MonitoredItemCount => _nodeManagerFactory?.ActiveMonitoredItemCount ?? 0;
+
+    /// <summary>アクティブなセッション数（OPC UA サーバー未起動時は 0、→ Issue #28）。</summary>
+    public int SessionCount => _nodeManagerFactory?.ActiveSessionCount ?? 0;
+
+    /// <summary>
+    /// レディネス。アドレス空間の読み込みが完了し、少なくとも 1 設備が接続済み（→ DESIGN.md §12.1 / Issue #28）。
+    /// </summary>
+    public bool IsReady
+    {
+        get
+        {
+            var devices = GetDevices();
+            return devices.Any(d => d.State == DriverConnectionState.Connected);
+        }
     }
 
     /// <summary>XML を検証する（適用しない）。</summary>
@@ -964,7 +994,8 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             _registry,
             serverOptions.DefaultSamplingInterval,
             _loggerFactory.CreateLogger<UaetherNodeManager>(),
-            _auditLog);
+            _auditLog,
+            _resourceGuard);
         var host = new UaetherServerHost(
             serverOptions,
             nodeManagerFactory,
@@ -974,6 +1005,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         {
             await host.StartAsync(cancellationToken).ConfigureAwait(false);
             _serverHost = host;
+            _nodeManagerFactory = nodeManagerFactory;
         }
         catch (Exception ex) when (ex is InvalidOperationException or Opc.Ua.ServiceResultException)
         {

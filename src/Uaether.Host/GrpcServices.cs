@@ -446,19 +446,24 @@ public sealed class FleetGrpcService(UaetherBackend backend, IConfiguration conf
 }
 
 /// <summary><see cref="DiagnosticsService"/> の実装。</summary>
-public sealed class DiagnosticsGrpcService(UaetherBackend backend) : DiagnosticsService.DiagnosticsServiceBase
+public sealed class DiagnosticsGrpcService(UaetherBackend backend, ResourceMonitor monitor) : DiagnosticsService.DiagnosticsServiceBase
 {
     /// <inheritdoc />
     public override Task<DiagnosticsSnapshot> GetSnapshot(Empty request, ServerCallContext context)
     {
         var d = backend.GetDiagnostics();
+        var sample = monitor.LatestSample;
         return Task.FromResult(new DiagnosticsSnapshot
         {
             ServerVersion = typeof(UaetherBackend).Assembly.GetName().Version?.ToString() ?? "0.0.0",
             StartTime = Timestamp.FromDateTimeOffset(d.StartTime),
             WorkingSetMb = d.WorkingSetMb,
+            CpuPercent = sample?.CpuPercent ?? 0.0,
+            SessionCount = (ulong)d.SessionCount,
+            MonitoredItemCount = (ulong)d.MonitoredItemCount,
             DeviceTotal = (uint)d.DeviceTotal,
             DeviceOnline = (uint)d.DeviceOnline,
+            BackpressureLevel = (uint)monitor.Level,
         });
     }
 }
