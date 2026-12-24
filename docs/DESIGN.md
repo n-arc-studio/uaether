@@ -2,7 +2,7 @@
 
 **バージョン:** 0.1（初版）
 **日付:** 2026-12-19
-**ステータス:** 設計（Phase 1 着手前）
+**ステータス:** Phase 1 完了（2026-12-24、出口条件達成。進捗は [PROGRESS.md](PROGRESS.md)）
 
 ---
 
@@ -3724,22 +3724,22 @@ CJK・RTL・タイ文字は**フォント同梱と正しい整形**がないと�
 - [x] `uaether.sln` とプロジェクト骨格作成（Phase 0）
 - [x] **ライセンスポリシー適用**：`LICENSE`、`LICENSE_POLICY.md`、CI の `license-checker`、
       `THIRD-PARTY-NOTICES.md` 自動生成（Phase 0）
-- [ ] **NodeSet2 を内部表現にする（→ §4.1）**：NodeSet2 のパース / ロード / エクスポート、
+- [x] **NodeSet2 を内部表現にする（→ §4.1）**：NodeSet2 のパース / ロード / エクスポート、
       `urn:uaether:config` の型宣言（`uaether-config.nodeset2.xml`）、
-      糖衣記法 → NodeSet2 の正規化器（`uaether-sugar.xsd` 検証）
-- [ ] **糖衣 ⇄ NodeSet2 の往復テスト**（情報欠落がないことを担保）
-- [ ] `Uaether.AddressSpace`：モデル、参照整合性検証、`NodeIdMap`
+      糖衣記法 → NodeSet2 の正規化器（`uaether-sugar.xsd` 検証）（→ Issue #18）
+- [x] **糖衣 ⇄ NodeSet2 の往復テスト**（情報欠落がないことを担保）（→ Issue #18）
+- [x] `Uaether.AddressSpace`：モデル、参照整合性検証、`NodeIdMap`
 - [x] **構造体型の基礎（→ §4.5）**：型定義、エンコード/デコード（`IBinaryLayout`）、
       エンディアン・アライメント、単一ノードモード（A）
-- [ ] **データ変換パイプライン（→ §4.6）**：宣言ステージ（数値・文字列・型・品質）、
+- [x] **データ変換パイプライン（→ §4.6）**：宣言ステージ（数値・文字列・型・品質）、
       コンパイル済みデリゲートチェーン、品質伝播、失敗時前回値保持、非 Variable 拒否
-- [ ] `Uaether.Drivers.Abstractions`：DAL インターフェース
-- [ ] `Uaether.Drivers.Modbus`：Modbus TCP（検証用最初のドライバ）
-- [ ] `Uaether.Drivers.Virtual`：仮想設備
-- [ ] `Uaether.Server`：OPC UA サーバー（OPCFoundation.NetStandard）
-- [ ] `Uaether.Server`：Subscription / MonitoredItem（Deadband、Queue、Transfer）
-- [ ] `Uaether.Server`：gRPC API（設定 CRUD・値ストリーム）
-- [ ] 単体テスト・統合テスト
+- [x] `Uaether.Drivers.Abstractions`：DAL インターフェース
+- [x] `Uaether.Drivers.Modbus`：Modbus TCP（検証用最初のドライバ）
+- [x] `Uaether.Drivers.Virtual`：仮想設備
+- [x] `Uaether.Server`：OPC UA サーバー（OPCFoundation.NetStandard）
+- [x] `Uaether.Server`：Subscription / MonitoredItem（Deadband、Queue、Transfer）（→ Issue #20）
+- [x] `Uaether.Server`：gRPC API（設定 CRUD・値ストリーム）（Fleet は Phase 9、WatchProgress 残 → #9〜#11）
+- [x] 単体テスト・統合テスト（254 件 green。E2E 統合テスト → Issue #14、2026-12-24）
 
 **完了条件:** Modbus TCP 模擬サーバーの値を読み、uaether OPC UA サーバーの
 MonitoredItem を外部クライアントが購読し、値変更を受け取れる。

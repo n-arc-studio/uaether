@@ -45,9 +45,15 @@ internal sealed class ModbusSlaveFixture : IAsyncLifetime, IDisposable
     /// <inheritdoc />
     public async Task DisposeAsync()
     {
+        await StopAsync();
+        _listener.Stop();
+    }
+
+    /// <summary>スレーブを停止する（デバイス切断シナリオ用、→ Issue #52）。</summary>
+    internal async Task StopAsync()
+    {
         _cts.Cancel();
         _network?.Dispose();
-        _listener.Stop();
         await Task.CompletedTask;
     }
 

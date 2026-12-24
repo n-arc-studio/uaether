@@ -1,6 +1,6 @@
 # uaether 実装進捗
 
-最終更新: 2026-12-20
+最終更新: 2026-12-24
 
 Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/` 配下の個別ファイルに記載する。
 設計の根拠は [DESIGN.md](DESIGN.md)、ライセンス方針は [LICENSE_POLICY.md](../LICENSE_POLICY.md)。
@@ -19,14 +19,18 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 | D5 | gRPC API | 🟡 主要 5 サービス実装済み（ApplyEdit / Method.Call 追加、Fleet 未着手） | [progress/D5-grpc-api.md](progress/D5-grpc-api.md) |
 | D8 | Web UI（Blazor）で動作確認 | ✅ 初期実装済み（ノード単位編集 UI 追加） | [progress/D8-web-ui.md](progress/D8-web-ui.md) |
 | D6 | appsettings の設定スキーマ | ⏳ 未着手 | [progress/D6-appsettings-schema.md](progress/D6-appsettings-schema.md) |
-| D7 | エンドツーエンド統合テスト | ⏳ 未着手（Phase 1 完了条件） | [progress/D7-integration-test.md](progress/D7-integration-test.md) |
+| D7 | エンドツーエンド統合テスト | ✅ 完了（Phase 1 出口条件、コア + 横断 5 シナリオ） | [progress/D7-integration-test.md](progress/D7-integration-test.md) |
 | E | 軽微な技術的残課題（ライセンスチェック） | ✅ 完了 | [progress/E-misc.md](progress/E-misc.md) |
 
 ## 検証状態
 
 - TFM: net10.0（LTS）へ更新済み（`Directory.Build.props` 一元化 / CI `10.0.x`）
 - ビルド: `dotnet build uaether.slnx` 警告 0・エラー 0
-- テスト: 239 件成功（Core 66 / Drivers 47 / AddressSpace 63 / Server 58 / Transforms 5）。
+- テスト: 254 件成功（Core 66 / Drivers 47 / AddressSpace 63 / Server 58 / Transforms 5 / Host 10 / Integration 5）。
+  Integration の 5 件は `Uaether.IntegrationTests`（→ Issue #14 / #47 / #49 / #52）で、
+  コアシナリオ 1 件（Modbus TCP スレーブ値変化 → UA MonitoredItem で受信）と横断 4 件
+  （Method 方式 A / ApplyEdit Add→Undo / Outbound Clamp Reject / デバイス切断→Bad 品質）。
+  `dotnet test uaether.slnx`（CI build ジョブ）に含む。
   AddressSpace の 63 件には NodeSet2 エクスポート／ロードと糖衣⇄NodeSet2 往復テスト 5 件（`Trait("Category","NodeSet2")`、→ Issue #18 / #1）と型ノード検証 8 件（→ Issue #1）を含む。
   Server.Tests の 58 件には `MonitoredItemIntegrationTests` 8 件と `TypeNodeIntegrationTests` 6 件（`Trait("Category","Integration")`）を含む。
   Subscription / MonitoredItem（#20）の subscribe・Deadband・Queue・Sampling 交渉・Delete・Transfer がすべて green。
@@ -85,5 +89,8 @@ DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 
 2. **#18** NodeSet2 内部表現化（§4.1 の基本方針）→ ✅ 完了（[progress/18-nodeset2-internal.md](progress/18-nodeset2-internal.md)）
 3. **#19** 構造体型の基礎 → 📐 設計確定（[progress/19-structure-basics.md](progress/19-structure-basics.md)）。#4 を取り込み
 4. **#1** ObjectType / VariableType 等の公開 → ✅ 完了（DataType は #4 に分離）
-5. **#6** ノード追加（Add）UI と Undo/Redo
-6. **#14** 統合テスト（Phase 1 出口条件）
+5. **#6** ノード追加（Add）UI と Undo/Redo → ✅ 完了（#48 / #50 / #51）
+6. **#14** 統合テスト（Phase 1 出口条件）→ ✅ 完了（#47 / #49 / #52、2026-12-24）
+
+→ **Phase 1 の出口条件を達成**（#6 / #14 クローズ）。次は Phase 2（#34 Godot PoC ゲート）または
+横断残課題（#9〜#11 gRPC、#12/#13/#17）へ。
