@@ -106,8 +106,12 @@ public sealed class NodeSet2Exporter
         var references = new List<XElement>();
         if (node.ParentNodeId is { } parent)
         {
+            // 型ノードの親はスーパータイプ → HasSubtype（→ Issue #1）。インスタンスは HasComponent / HasProperty
+            var parentRefType = node.IsTypeNode
+                ? "HasSubtype"
+                : node.NodeClass == NodeClass.Variable && IsPropertyLike(node) ? "HasProperty" : "HasComponent";
             references.Add(new XElement(Types + "Reference",
-                new XAttribute("ReferenceType", node.NodeClass == NodeClass.Variable && IsPropertyLike(node) ? "HasProperty" : "HasComponent"),
+                new XAttribute("ReferenceType", parentRefType),
                 new XAttribute("IsForward", "false"),
                 parent.ToString()));
         }
@@ -133,8 +137,30 @@ public sealed class NodeSet2Exporter
                 el.Add(new XAttribute("ArrayDimensions", string.Join(",", dims.Select(d => d.ToString(CultureInfo.InvariantCulture)))));
             }
 
-            el.Add(new XAttribute("AccessLevel", ((byte)node.AccessLevel).ToString(CultureInfo.InvariantCulture)));
-            el.Add(new XAttribute("UserAccessLevel", ((byte)node.AccessLevel).ToString(CultureInfo.InvariantCulture)));
+            // AccessLevel は UAVariable 専用（UAVariableType には無い → NodeSet2 スキーマ準拠）
+            if (node.NodeClass == NodeClass.Variable)
+            {
+                el.Add(new XAttribute("AccessLevel", ((byte)node.AccessLevel).ToString(CultureInfo.InvariantCulture)));
+                el.Add(new XAttribute("UserAccessLevel", ((byte)node.AccessLevel).ToString(CultureInfo.InvariantCulture)));
+            }
+        }
+
+        if (node.IsTypeNode && node.IsAbstract)
+        {
+            el.Add(new XAttribute("IsAbstract", "true"));
+        }
+
+        if (node.NodeClass == NodeClass.ReferenceType)
+        {
+            if (node.Symmetric)
+            {
+                el.Add(new XAttribute("Symmetric", "true"));
+            }
+
+            if (!string.IsNullOrEmpty(node.InverseName.Text))
+            {
+                el.Add(ExportLocalizedText("InverseName", node.InverseName));
+            }
         }
 
         return el;

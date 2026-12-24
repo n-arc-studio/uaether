@@ -121,6 +121,49 @@ public sealed class SemanticValidator
                 }
             }
 
+            // 型ノードの親は同一 NodeClass の型ノードか、null / 標準型（ns=0）（→ Issue #1）
+            if (node.IsTypeNode && node.ParentNodeId is { } typeParentId)
+            {
+                var typeParent = model.FindNode(typeParentId);
+                if (typeParent is not null && typeParent.NodeClass != node.NodeClass)
+                {
+                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "TYPE_NODE_INVALID_PARENT",
+                        $"{node.NodeClass} の親は同一 NodeClass の型ノードでなければならない（親: {typeParent.NodeClass} {typeParentId}）", node.NodeId));
+                }
+                else if (typeParent is null && typeParentId.NamespaceIndex != 0)
+                {
+                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "TYPE_NODE_UNKNOWN_PARENT",
+                        $"型ノードの親 {typeParentId} がモデルに存在しない（モデル外を参照できるのは ns=0 の標準型のみ）", node.NodeId));
+                }
+            }
+
+            // インスタンスノードの親に型ノードは使えない（→ Issue #1）
+            if (node.NodeClass is NodeClass.Object or NodeClass.Variable && node.ParentNodeId is { } instanceParentId)
+            {
+                var instanceParent = model.FindNode(instanceParentId);
+                if (instanceParent is not null && instanceParent.IsTypeNode)
+                {
+                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "INSTANCE_UNDER_TYPE_NODE",
+                        $"インスタンスノード（{node.NodeClass}）の親に型ノードは使えない（親: {instanceParent.NodeClass} {instanceParentId}）", node.NodeId));
+                }
+            }
+
+            // ReferenceType: Symmetric=false なら InverseName 必須、Symmetric=true なら無意味（→ UA Part 3 / Issue #1）
+            if (node.NodeClass == NodeClass.ReferenceType)
+            {
+                if (!node.Symmetric && string.IsNullOrEmpty(node.InverseName.Text))
+                {
+                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, "REFERENCE_TYPE_INVERSE_NAME_MISSING",
+                        "Symmetric=false の ReferenceType には InverseName が必要", node.NodeId));
+                }
+
+                if (node.Symmetric && !string.IsNullOrEmpty(node.InverseName.Text))
+                {
+                    diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, "INVERSE_NAME_ON_SYMMETRIC_TYPE",
+                        "Symmetric=true の ReferenceType に InverseName は無意味", node.NodeId));
+                }
+            }
+
             ValidatePublishes(node, diagnostics);
             ValidateTransformTypes(node, diagnostics);
         }

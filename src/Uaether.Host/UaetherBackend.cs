@@ -112,6 +112,11 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     private readonly List<IDisposable> _valueSubscriptions = [];
     private readonly DateTimeOffset _startTime = DateTimeOffset.UtcNow;
 
+    // 編集履歴（XML スナップショット、→ Issue #6 / §5.3.1）。_reloadLock で保護する。
+    private const int MaxHistoryDepth = 50;
+    private readonly List<string> _undoStack = [];
+    private readonly List<string> _redoStack = [];
+
     private AddressSpaceModel _model;
     private NodeIdMap _nodeIdMap = new();
     private string _currentXml;
@@ -142,6 +147,12 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
 
     /// <summary>OPC UA サーバーが起動しているか。</summary>
     public bool UaServerRunning => _serverHost is not null;
+
+    /// <summary>取り消し可能な編集があるか。</summary>
+    public bool CanUndo => _undoStack.Count > 0;
+
+    /// <summary>やり直し可能な編集があるか。</summary>
+    public bool CanRedo => _redoStack.Count > 0;
 
     /// <summary>アドレス空間が変更された。</summary>
     public event EventHandler<int>? AddressSpaceChanged;
@@ -230,6 +241,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            PushUndoSnapshot();
             await TeardownAsync().ConfigureAwait(false);
             _currentXml = xml;
             await ReloadCoreAsync(model, xml, cancellationToken).ConfigureAwait(false);
@@ -276,6 +288,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            PushUndoSnapshot();
             await TeardownAsync().ConfigureAwait(false);
             _currentXml = newXml;
             await ReloadCoreAsync(model, newXml, cancellationToken).ConfigureAwait(false);
@@ -285,6 +298,79 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         {
             _reloadLock.Release();
         }
+    }
+
+    /// <summary>直前の編集を取り消す（→ Issue #6）。成功時は新リビジョンで復元する。</summary>
+    public async Task<EditResult> UndoAsync(CancellationToken cancellationToken)
+    {
+        await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_undoStack.Count == 0)
+            {
+                return new EditResult(Revision,
+                [
+                    new Diagnostic(DiagnosticSeverity.Error, "UNDO_EMPTY",
+                        "取り消し可能な編集がありません。", null),
+                ]);
+            }
+
+            var target = _undoStack[^1];
+            _undoStack.RemoveAt(_undoStack.Count - 1);
+            _redoStack.Add(_currentXml);
+            return await RestoreSnapshotAsync(target, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _reloadLock.Release();
+        }
+    }
+
+    /// <summary>取り消した編集をやり直す（→ Issue #6）。成功時は新リビジョンで復元する。</summary>
+    public async Task<EditResult> RedoAsync(CancellationToken cancellationToken)
+    {
+        await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_redoStack.Count == 0)
+            {
+                return new EditResult(Revision,
+                [
+                    new Diagnostic(DiagnosticSeverity.Error, "REDO_EMPTY",
+                        "やり直し可能な編集がありません。", null),
+                ]);
+            }
+
+            var target = _redoStack[^1];
+            _redoStack.RemoveAt(_redoStack.Count - 1);
+            _undoStack.Add(_currentXml);
+            return await RestoreSnapshotAsync(target, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _reloadLock.Release();
+        }
+    }
+
+    /// <summary>適用前の XML を undo スタックへ push し、redo スタックをクリアする。</summary>
+    private void PushUndoSnapshot()
+    {
+        _undoStack.Add(_currentXml);
+        if (_undoStack.Count > MaxHistoryDepth)
+        {
+            _undoStack.RemoveAt(0);
+        }
+
+        _redoStack.Clear();
+    }
+
+    private async Task<EditResult> RestoreSnapshotAsync(string xml, CancellationToken cancellationToken)
+    {
+        var model = BuildModel(xml);
+        await TeardownAsync().ConfigureAwait(false);
+        _currentXml = xml;
+        await ReloadCoreAsync(model, xml, cancellationToken).ConfigureAwait(false);
+        return new EditResult(Revision, []);
     }
 
     private string ApplyEditToXml(EditRequest request)

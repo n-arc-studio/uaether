@@ -45,12 +45,21 @@
 
 ## 残課題
 
-- `ObjectType`、`VariableType`、`DataType`、`ReferenceType` の NodeEntry は未対応（起動時に明示的にエラー）
+- `DataType` の NodeEntry は未対応（起動時に明示的にエラー。→ Issue #4 でカスタム Structure / Enum の実体と併せて対応）
 - Method の方式 C（スクリプト実行 / Jint）、`MethodLock`、実行タイムアウト、`AuditMethodCallEvent` は未実装
 - Method の入力/出力引数の値検証（型・個数）は未実施
 - カスタム Structure / Enumeration の実体 NodeId / Encoding ノードは未生成。現在は標準の Structure / Enumeration DataType を割り当てる
 - Host の Sugar XML 読込時は `NodeIdMap` をインメモリ生成するため、自動採番の永続化は未対応
 - `Uaether:Server` / `Uaether:Devices` の設定スキーマと検証は D6 で整理する
+
+## 型ノード公開（Issue #1）
+
+- `ObjectType` / `VariableType` / `ReferenceType` の NodeEntry を公開対応させた
+  - `CreateNodeState`: ObjectType → `BaseObjectTypeState`、VariableType → `UaetherVariableTypeState`（SDK の `BaseVariableTypeState` は abstract のため具象サブクラス）、ReferenceType → `ReferenceTypeState`
+  - 親子は HasComponent ではなく **HasSubtype**。親がモデル内なら親側にも正向参照、標準型（ns=0）または `ParentNodeId` 省略時は既定ルート（BaseObjectType / BaseVariableType / ReferenceType i=31）へ `AddExternalReference` で接続（`AddPredefinedNode` が TypeTree 登録も行う）
+  - `IsAbstract` / `InverseName` / `Symmetric` を sugar XSD・`NodeEntry`・NodeSet2 往復（Exporter は HasSubtype + IsAbstract/Symmetric/InverseName、Loader は HasSubtype を親として読む）へ追加。検証器は型ノードの親=同一 NodeClass、インスタンスの型ノード配下禁止、Symmetric=false なら InverseName 必須を強制
+  - 型ノードには config Property を付けない（`AddConfigurationProperties` スキップ）
+- **バグ修正**: `ToSdkLocalizedText` が SDK `LocalizedText` の 2 引数コンストラクタ（`(locale, text)` 順で `Uaether.Core.LocalizedText` と逆）に誤順で渡していた。DisplayName / Description / InverseName の Text と Locale が入れ替わっていたため修正（リフレクションで引数順を検証済み）
 
 ## 検証結果
 

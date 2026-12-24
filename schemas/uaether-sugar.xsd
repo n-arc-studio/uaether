@@ -234,6 +234,9 @@
     <xs:attribute name="DisplayName" type="xs:string"/>
     <xs:attribute name="Description" type="xs:string"/>
     <xs:attribute name="NodeClass" type="uaether:NodeClassName" use="required"/>
+    <xs:attribute name="IsAbstract" type="xs:boolean" default="false"/>
+    <xs:attribute name="InverseName" type="xs:string"/>
+    <xs:attribute name="Symmetric" type="xs:boolean" default="false"/>
     <xs:attribute name="ParentNodeId" type="uaether:NodeIdString"/>
     <xs:attribute name="DataType" type="xs:string"/>
     <xs:attribute name="AccessLevel" type="uaether:AccessLevelFlags"/>

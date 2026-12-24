@@ -232,4 +232,117 @@ public sealed class SemanticValidatorTests
 
         Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
     }
+
+    private static NodeEntry MakeTypeNode(NodeId id, NodeClass nodeClass, NodeId? parent = null,
+        bool isAbstract = false, bool symmetric = false, string? inverseName = null) =>
+        new()
+        {
+            NodeId = id,
+            BrowseName = new QualifiedName($"N{id.NumericId}", 1),
+            NodeClass = nodeClass,
+            ParentNodeId = parent,
+            IsAbstract = isAbstract,
+            Symmetric = symmetric,
+            InverseName = inverseName is null ? default : new LocalizedText(inverseName, "en-US"),
+        };
+
+    [Fact]
+    public void Validate_TypeNodeParentMustBeSameClass_ReportsError()
+    {
+        var model = new AddressSpaceModel();
+        model.AddNode(MakeNode(new NodeId(5000), NodeClass.Object));
+        model.AddNode(MakeTypeNode(new NodeId(6000), NodeClass.ObjectType, parent: new NodeId(5000)));
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.Equal("TYPE_NODE_INVALID_PARENT", CodeOf(diagnostics, "TYPE_NODE_INVALID_PARENT"));
+    }
+
+    [Fact]
+    public void Validate_TypeNodeParentStandardType_HasNoError()
+    {
+        var model = new AddressSpaceModel();
+        // 標準スーパータイプ（ns=0 i=2041 BaseObjectType）はモデル外参照を許容（→ Issue #1）
+        model.AddNode(MakeTypeNode(new NodeId(6000), NodeClass.ObjectType, parent: new NodeId(2041)));
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Validate_TypeNodeParentUnknownNonStandard_ReportsError()
+    {
+        var model = new AddressSpaceModel();
+        model.AddNode(MakeTypeNode(new NodeId(6000), NodeClass.ObjectType, parent: new NodeId(9999, 1)));
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.Equal("TYPE_NODE_UNKNOWN_PARENT", CodeOf(diagnostics, "TYPE_NODE_UNKNOWN_PARENT"));
+    }
+
+    [Fact]
+    public void Validate_TypeNodeChainSameClass_HasNoError()
+    {
+        var model = new AddressSpaceModel();
+        model.AddNode(MakeTypeNode(new NodeId(6000), NodeClass.ObjectType, isAbstract: true));
+        model.AddNode(MakeTypeNode(new NodeId(6001), NodeClass.ObjectType, parent: new NodeId(6000)));
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Validate_InstanceUnderTypeNode_ReportsError()
+    {
+        var model = new AddressSpaceModel();
+        model.AddNode(MakeTypeNode(new NodeId(6000), NodeClass.ObjectType));
+        model.AddNode(new NodeEntry
+        {
+            NodeId = new NodeId(5001),
+            BrowseName = new QualifiedName("Plant", 1),
+            NodeClass = NodeClass.Object,
+            ParentNodeId = new NodeId(6000),
+        });
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.Equal("INSTANCE_UNDER_TYPE_NODE", CodeOf(diagnostics, "INSTANCE_UNDER_TYPE_NODE"));
+    }
+
+    [Fact]
+    public void Validate_ReferenceTypeWithoutInverseName_ReportsError()
+    {
+        var model = new AddressSpaceModel();
+        model.AddNode(MakeTypeNode(new NodeId(7000), NodeClass.ReferenceType));
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.Equal("REFERENCE_TYPE_INVERSE_NAME_MISSING", CodeOf(diagnostics, "REFERENCE_TYPE_INVERSE_NAME_MISSING"));
+    }
+
+    [Fact]
+    public void Validate_ReferenceTypeWithInverseName_HasNoError()
+    {
+        var model = new AddressSpaceModel();
+        model.AddNode(MakeTypeNode(new NodeId(7000), NodeClass.ReferenceType, inverseName: "MappedToDriverMapping"));
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Validate_SymmetricReferenceTypeWithInverseName_ReportsWarning()
+    {
+        var model = new AddressSpaceModel();
+        model.AddNode(MakeTypeNode(new NodeId(7000), NodeClass.ReferenceType,
+            symmetric: true, inverseName: "Redundant"));
+
+        var diagnostics = new SemanticValidator().Validate(model);
+
+        Assert.Contains(diagnostics, d =>
+            d.Code == "INVERSE_NAME_ON_SYMMETRIC_TYPE" && d.Severity == DiagnosticSeverity.Warning);
+    }
 }

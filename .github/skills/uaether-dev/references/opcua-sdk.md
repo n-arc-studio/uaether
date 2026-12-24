@@ -82,11 +82,26 @@ new ApplicationConfiguration()
   `baseAddresses` を二重に足していないか確認する。
 - `DisplayName` / `Description` はロケール割り当てを忘れると英語固定になる（§12.7）。
 
-## 未対応 NodeClass
+## 型ノード公開（Issue #1 で対応済み）
 
-`ObjectType` / `VariableType` / `DataType` / `ReferenceType` の NodeEntry は未対応。
+`ObjectType` / `VariableType` / `ReferenceType` は公開可能。残る未対応は `DataType` のみ
+（→ Issue #4 でカスタム Structure / Enum の実体 NodeId・Encoding と併せて対応）。
 **黙って無視せず起動時に明示的にエラーにする**こと（サイレント失敗が一番調べにくい）。
-カスタム Structure / Enumeration の実体 NodeId・Encoding ノードも未生成（標準型を割り当てている）。
+
+実装で検証済みの事実:
+
+- SDK の実クラス名は `BaseObjectTypeState` / `BaseVariableTypeState` / `ReferenceTypeState`
+  （`ObjectTypeState` / `VariableTypeState` は**存在しない**）。`BaseVariableTypeState` は
+  abstract なので具象サブクラス（`UaetherVariableTypeState`）を作って instantiate する
+- 型ノードの親子は HasComponent ではなく **HasSubtype**。`AddPredefinedNode` が
+  `SuperTypeId` を見て TypeTree 登録も行うが、標準型（ns=0）への接続には
+  `AddExternalReference(superId, HasSubtype, false, node.NodeId, externalReferences)` が必要
+- **`Opc.Ua.LocalizedText` の 2 引数コンストラクタは `(locale, text)` 順**で
+  `Uaether.Core.LocalizedText(text, locale)` と逆。誤順だと Text と Locale が入れ替わる
+  （`ToSdkLocalizedText` で実際に踏んだ。リフレクションで確定済み）
+- `CustomNodeManager2` は自分の `NamespaceUris` を `GetIndexOrAppend` で自動登録する。
+  NodeId / BrowseName はハードコードの ns=1 ではなく `NamespaceIndex` プロパティを使う
+  （標準名前空間が ns=1 なのでカスタムは ns=2 になりがち）
 
 ## 参照
 

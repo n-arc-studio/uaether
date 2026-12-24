@@ -151,7 +151,7 @@ public sealed class NodeSet2Loader
         var nodeId = NodeId.Parse((string)el.Attribute("NodeId")!);
         var parentNodeId = el.Element(Types + "References")?.Elements(Types + "Reference")
             .Where(r => (string?)r.Attribute("IsForward") == "false"
-                && ((string?)r.Attribute("ReferenceType") is "HasComponent" or "HasProperty" or "HasNotifier" or "Organizes"))
+                && ((string?)r.Attribute("ReferenceType") is "HasComponent" or "HasProperty" or "HasNotifier" or "Organizes" or "HasSubtype"))
             .Select(r => NodeId.TryParse(r.Value.Trim(), out var pid) ? pid : (NodeId?)null)
             .FirstOrDefault(x => x is not null && !x.Value.Equals(nodeId));
 
@@ -170,6 +170,9 @@ public sealed class NodeSet2Loader
             DisplayName = ParseLocalizedText(el.Element(Types + "DisplayName")),
             Description = ParseLocalizedText(el.Element(Types + "Description")),
             NodeClass = nodeClass,
+            IsAbstract = (bool?)el.Attribute("IsAbstract") ?? false,
+            InverseName = ParseLocalizedText(el.Element(Types + "InverseName")),
+            Symmetric = (bool?)el.Attribute("Symmetric") ?? false,
             ParentNodeId = parentNodeId,
             DataType = dataType,
             AccessLevel = ParseAccessLevel((string?)el.Attribute("AccessLevel")),

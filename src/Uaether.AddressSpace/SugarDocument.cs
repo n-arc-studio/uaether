@@ -24,6 +24,15 @@ public sealed class SugarNodeDeclaration
     /// <summary>ノードクラス名。</summary>
     public required string NodeClass { get; init; }
 
+    /// <summary>抽象型か（型ノードのみ）。</summary>
+    public bool IsAbstract { get; init; }
+
+    /// <summary>反向名（ReferenceType のみ）。</summary>
+    public string? InverseName { get; init; }
+
+    /// <summary>対称参照か（ReferenceType のみ）。</summary>
+    public bool Symmetric { get; init; }
+
     /// <summary>親 NodeId 文字列。</summary>
     public string? ParentNodeId { get; init; }
 

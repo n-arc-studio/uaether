@@ -24,6 +24,15 @@ public sealed class NodeEntry
     /// <summary>ノードクラス。</summary>
     public required NodeClass NodeClass { get; init; }
 
+    /// <summary>抽象型か（型ノードのみ、→ UA IsAbstract）。</summary>
+    public bool IsAbstract { get; init; }
+
+    /// <summary>反向名（ReferenceType のみ、→ UA InverseName）。</summary>
+    public LocalizedText InverseName { get; init; }
+
+    /// <summary>対称参照か（ReferenceType のみ、→ UA Symmetric）。</summary>
+    public bool Symmetric { get; init; }
+
     /// <summary>親ノードの NodeId（ルートは null）。</summary>
     public NodeId? ParentNodeId { get; init; }
 
@@ -88,6 +97,10 @@ public sealed class NodeEntry
 
     /// <summary>このノードが Variable かどうか。</summary>
     public bool IsVariable => NodeClass == NodeClass.Variable;
+
+    /// <summary>このノードが型ノード（ObjectType / VariableType / ReferenceType / DataType）かどうか。</summary>
+    public bool IsTypeNode => NodeClass is NodeClass.ObjectType or NodeClass.VariableType
+        or NodeClass.ReferenceType or NodeClass.DataType;
 }
 
 /// <summary>UA AccessLevel（→ UA Part 3 8.7.2）。</summary>

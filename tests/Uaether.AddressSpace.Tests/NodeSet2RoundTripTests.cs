@@ -118,6 +118,46 @@ public sealed class NodeSet2RoundTripTests
         }
     }
 
+    [Fact]
+    [Trait("Category", "NodeSet2")]
+    public void RoundTrip_TypeNodes_PreserveSubtypeAndTypeAttributes()
+    {
+        var sugar = """
+            <uaether:AddressSpace xmlns:uaether="urn:uaether:extensions" SchemaVersion="1.0">
+              <uaether:Nodes>
+                <uaether:Node NodeId="ns=1;s=uaether:pump-type" BrowseName="1:SpikePumpType" NodeClass="ObjectType" DisplayName="Spike Pump"/>
+                <uaether:Node NodeId="ns=1;s=uaether:machine-base" BrowseName="1:SpikeMachineBaseType" NodeClass="ObjectType" IsAbstract="true"/>
+                <uaether:Node NodeId="ns=1;s=uaether:machine-derived" BrowseName="1:SpikeDerivedMachineType" NodeClass="ObjectType" ParentNodeId="ns=1;s=uaether:machine-base"/>
+                <uaether:Node NodeId="ns=1;s=uaether:temp-type" BrowseName="1:SpikeTemperatureType" NodeClass="VariableType" DataType="Double"/>
+                <uaether:Node NodeId="ns=1;s=uaether:has-mapping" BrowseName="1:HasDriverMapping" NodeClass="ReferenceType" InverseName="MappedToDriverMapping"/>
+              </uaether:Nodes>
+            </uaether:AddressSpace>
+            """;
+        var doc = new SugarParser().Parse(sugar, XsdPath);
+        var original = SugarNormalizer.Normalize(doc, new NodeIdMap());
+        var exported = new NodeSet2Exporter().Export(original);
+        var reloaded = new NodeSet2Loader().Load(exported);
+
+        Assert.Equal(original.NodeCount, reloaded.NodeCount);
+        foreach (var node in original.Nodes)
+        {
+            var other = reloaded.FindNode(node.NodeId);
+            Assert.NotNull(other);
+            AssertNodeEquivalent(node, other!);
+        }
+
+        // 型ノードの親は HasComponent ではなく HasSubtype で書き出す（→ Issue #1）
+        Assert.Contains("ReferenceType=\"HasSubtype\"", exported, StringComparison.Ordinal);
+
+        var baseType = original.Nodes.First(n => n.BrowseName.Name == "SpikeMachineBaseType");
+        var derived = reloaded.Nodes.First(n => n.BrowseName.Name == "SpikeDerivedMachineType");
+        Assert.Equal(baseType.NodeId, derived.ParentNodeId);
+        Assert.True(reloaded.Nodes.First(n => n.BrowseName.Name == "SpikeMachineBaseType").IsAbstract);
+        Assert.False(reloaded.Nodes.First(n => n.BrowseName.Name == "SpikePumpType").IsAbstract);
+        Assert.Equal(new LocalizedText("MappedToDriverMapping", "en-US"),
+            reloaded.Nodes.First(n => n.NodeClass == NodeClass.ReferenceType).InverseName);
+    }
+
     private static void AssertNodeEquivalent(NodeEntry a, NodeEntry b)
     {
         Assert.Equal(a.NodeId, b.NodeId);
@@ -125,6 +165,9 @@ public sealed class NodeSet2RoundTripTests
         Assert.Equal(a.DisplayName, b.DisplayName);
         Assert.Equal(a.Description, b.Description);
         Assert.Equal(a.NodeClass, b.NodeClass);
+        Assert.Equal(a.IsAbstract, b.IsAbstract);
+        Assert.Equal(a.Symmetric, b.Symmetric);
+        Assert.Equal(a.InverseName, b.InverseName);
         Assert.Equal(a.ParentNodeId, b.ParentNodeId);
         Assert.Equal(a.DataType, b.DataType);
         Assert.Equal(a.AccessLevel, b.AccessLevel);

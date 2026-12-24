@@ -122,5 +122,18 @@
       <uaether:Operation RequiresConfirmation="true" Permission="operator.line01.start" />
     </uaether:Node>
 
+    <!-- 型ノード（→ Issue #1）。ParentNodeId 省略時は標準ルート
+         （BaseObjectType / BaseVariableType / ReferenceType）に HasSubtype で繋がる -->
+    <uaether:Node NodeId="ns=1;i=6001" BrowseName="1:PumpType" DisplayName="ポンプ型"
+                  NodeClass="ObjectType" />
+    <uaether:Node NodeId="ns=1;i=6002" BrowseName="1:MachineBaseType" DisplayName="機械基底型"
+                  NodeClass="ObjectType" IsAbstract="true" />
+    <uaether:Node NodeId="ns=1;i=6003" BrowseName="1:ConveyorType" DisplayName="コンベヤ型"
+                  NodeClass="ObjectType" ParentNodeId="ns=1;i=6002" />
+    <uaether:Node NodeId="ns=1;i=6004" BrowseName="1:TemperatureSensorType" DisplayName="温度センサ型"
+                  NodeClass="VariableType" DataType="Double" />
+    <uaether:Node NodeId="ns=1;i=6005" BrowseName="1:HasDriverMapping" DisplayName="ドライバ割当"
+                  NodeClass="ReferenceType" InverseName="MappedToDriverMapping" />
+
   </uaether:Nodes>
 </uaether:AddressSpace>

@@ -91,7 +91,10 @@ public sealed class UaetherNodeManager : CustomNodeManager2
 
         while (pending.Count > 0)
         {
-            var ready = pending.Where(node => node.ParentNodeId is null || states.ContainsKey(node.ParentNodeId.Value)).ToArray();
+            // 型ノードの親（スーパータイプ）がモデル外の標準型（ns=0）の場合は待たない（→ Issue #1）
+            var ready = pending.Where(node => node.ParentNodeId is null
+                || states.ContainsKey(node.ParentNodeId.Value)
+                || (node.IsTypeNode && !entries.ContainsKey(node.ParentNodeId.Value))).ToArray();
             if (ready.Length == 0)
             {
                 var unresolved = string.Join(", ", pending.Select(node => node.NodeId));
@@ -104,7 +107,12 @@ public sealed class UaetherNodeManager : CustomNodeManager2
                 var state = CreateNodeState(entry, parent);
                 states.Add(entry.NodeId, state);
 
-                if (parent is null)
+                if (entry.IsTypeNode)
+                {
+                    // 型ノードは HasSubtype でスーパータイプに接続（ObjectsFolder には付けない → Issue #1）
+                    WireSupertype((BaseTypeState)state, entry, states, externalReferences);
+                }
+                else if (parent is null)
                 {
                     AddRootReference(externalReferences, state);
                 }
@@ -114,7 +122,11 @@ public sealed class UaetherNodeManager : CustomNodeManager2
                 }
 
                 AddPredefinedNode(SystemContext, state);
-                AddConfigurationProperties(state, entry);
+                if (!entry.IsTypeNode)
+                {
+                    AddConfigurationProperties(state, entry);
+                }
+
                 if (entry.IsVariable && entry.DriverMapping is not null)
                 {
                     BindDriver((BaseDataVariableState)state, entry);
@@ -146,6 +158,9 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             Uaether.Core.NodeClass.Object => new FolderState(parent),
             Uaether.Core.NodeClass.Variable => new BaseDataVariableState(parent),
             Uaether.Core.NodeClass.Method => new MethodState(parent),
+            Uaether.Core.NodeClass.ObjectType => new BaseObjectTypeState(),
+            Uaether.Core.NodeClass.VariableType => new UaetherVariableTypeState(),
+            Uaether.Core.NodeClass.ReferenceType => new ReferenceTypeState(),
             _ => throw new InvalidOperationException(
                 $"OPC UA サーバーでは未対応の NodeClass '{entry.NodeClass}' です: {entry.NodeId}"),
         };
@@ -168,6 +183,11 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             }
         }
 
+        if (state is BaseTypeState typeState)
+        {
+            InitializeType(typeState, entry);
+        }
+
         if (state is BaseDataVariableState variable)
         {
             InitializeVariable(variable, entry);
@@ -180,6 +200,70 @@ public sealed class UaetherNodeManager : CustomNodeManager2
 
         return state;
     }
+
+    /// <summary>
+    /// 型ノードの属性（IsAbstract / SuperTypeId / VariableType の DataType / ReferenceType の対称性）を初期化する（→ Issue #1）。
+    /// </summary>
+    private void InitializeType(BaseTypeState typeState, NodeEntry entry)
+    {
+        typeState.IsAbstract = entry.IsAbstract;
+
+        // スーパータイプ未指定はそのクラスの標準ルートに付く（→ Issue #1）
+        typeState.SuperTypeId = entry.ParentNodeId is { } parentId
+            ? ToSdkNodeId(parentId)
+            : DefaultSuperTypeId(entry.NodeClass);
+
+        if (typeState is BaseVariableTypeState variableType && !string.IsNullOrWhiteSpace(entry.DataType))
+        {
+            variableType.DataType = UaetherDataTypeMapper.Map(entry.DataType, _model);
+            variableType.ValueRank = UaetherDataTypeMapper.MapValueRank(entry.ValueRank);
+        }
+
+        if (typeState is ReferenceTypeState referenceType)
+        {
+            referenceType.Symmetric = entry.Symmetric;
+            if (!string.IsNullOrEmpty(entry.InverseName.Text))
+            {
+                referenceType.InverseName = ToSdkLocalizedText(entry.InverseName);
+            }
+        }
+    }
+
+    private static UaNodeId DefaultSuperTypeId(Uaether.Core.NodeClass nodeClass) => nodeClass switch
+    {
+        Uaether.Core.NodeClass.ObjectType => ObjectTypeIds.BaseObjectType,
+        Uaether.Core.NodeClass.VariableType => VariableTypeIds.BaseVariableType,
+        // 全 ReferenceType のルート i=31 ReferenceType（SDK に定数なし → UA Part 5 附表 A）
+        Uaether.Core.NodeClass.ReferenceType => new UaNodeId(31),
+        _ => throw new InvalidOperationException($"NodeClass '{nodeClass}' の既定スーパータイプは未定義です"),
+    };
+
+    /// <summary>
+    /// 型ノードを HasSubtype でスーパータイプに接続する。親がモデル内なら親側にも正向参照、
+    /// 標準型（ns=0）または既定ルートなら外部参照として接続する（→ Issue #1、スパイクで実証済み）。
+    /// </summary>
+    private void WireSupertype(
+        BaseTypeState state,
+        NodeEntry entry,
+        Dictionary<Uaether.Core.NodeId, NodeState> states,
+        IDictionary<UaNodeId, IList<IReference>> externalReferences)
+    {
+        state.AddReference(ReferenceTypeIds.HasSubtype, true, new ExpandedNodeId(state.SuperTypeId));
+        if (entry.ParentNodeId is { } parentId && states.TryGetValue(parentId, out var parentState))
+        {
+            parentState.AddReference(ReferenceTypeIds.HasSubtype, false, new ExpandedNodeId(state.NodeId));
+        }
+        else
+        {
+            AddExternalReference(state.SuperTypeId, ReferenceTypeIds.HasSubtype, false, state.NodeId, externalReferences);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="BaseVariableTypeState"/> の具象サブクラス。SDK のクラスは abstract のため
+    /// NodeSet2 の UAVariableType を作るには具象化が必要（→ Issue #1、スパイクで実証済み）。
+    /// </summary>
+    private sealed class UaetherVariableTypeState : BaseVariableTypeState;
 
     private void InitializeMethod(MethodState method, NodeEntry entry)
     {
@@ -358,22 +442,13 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             RegisterType = declaration.RegisterType,
             DataType = declaration.DataType ?? entry.DataType,
             ByteOrder = declaration.ByteOrder,
-            Layout = declaration.Layout,
-            Decode = declaration.Decode,
-            Packing = declaration.Packing,
             ElementStride = declaration.ElementStride,
             CountAddress = declaration.CountAddress,
             WriteAddress = declaration.WriteTarget,
         };
         var inboundPipelines = GetPipelines(entry, TransformDirection.Inbound);
         var outboundPipelines = GetPipelines(entry, TransformDirection.Outbound);
-        var structure = StructureValueCodec.TryCreate(
-            _model,
-            declaration.Decode ?? entry.DataType,
-            declaration.ByteOrder,
-            declaration.Packing);
-        var binding = new VariableBinding(
-            entry, variable, registration.Driver, mapping, inboundPipelines, outboundPipelines, structure);
+        var binding = new VariableBinding(entry, variable, registration.Driver, mapping, inboundPipelines, outboundPipelines);
         variable.Handle = binding;
         _bindings[variable.NodeId] = binding;
 
@@ -648,30 +723,10 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             return StatusCodes.BadTypeMismatch;
         }
 
-        // 書き込みはスカラー値と単一ノードモード A の構造体値のみ（→ §4.5.3 B/C は未実装）。
-        // 構造体値はパイプライン前に 1 ブロックのバイト列へエンコードする（部分書き込みなし、→ §4.5.4）。
-        object driverValue = value;
-        if (value is StructureValue)
-        {
-            if (binding.Structure is null)
-            {
-                return StatusCodes.BadTypeMismatch;
-            }
-
-            try
-            {
-                driverValue = binding.Structure.Encode(value);
-            }
-            catch (Exception exception) when (exception is ArgumentException or ArgumentNullException)
-            {
-                return StatusCodes.BadTypeMismatch;
-            }
-        }
-
         var transformed = ApplyPipelines(
             binding.Entry,
             binding.OutboundPipelines,
-            driverValue,
+            value,
             Uaether.Core.StatusCode.Good);
         if (!transformed.StatusCode.IsUsable)
         {
@@ -695,14 +750,12 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         Uaether.Core.DataValue rawValue,
         bool notify = true)
     {
-        // 構造体ノード（モード A）: raw bytes → StructureValue をパイプライン前にデコードする（→ §4.5.4）。
-        var decoded = binding.Structure is { } codec ? codec.Decode(rawValue) : rawValue;
         var transformed = ApplyPipelines(
             binding.Entry,
             binding.InboundPipelines,
-            decoded.Value,
-            decoded.StatusCode,
-            decoded.SourceTimestamp);
+            rawValue.Value,
+            rawValue.StatusCode,
+            rawValue.SourceTimestamp);
         SetVariableValue(binding, transformed, notify);
     }
 
@@ -877,7 +930,8 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     }
 
     private static Opc.Ua.LocalizedText ToSdkLocalizedText(Uaether.Core.LocalizedText text) =>
-        new(text.Text ?? string.Empty, text.Locale);
+        // SDK の 2 引数コンストラクタは (locale, text) 順で Uaether.Core と逆（リフレクションで検証済み → Issue #1）
+        new(text.Locale, text.Text ?? string.Empty);
 
     private static UaStatusCode ToSdkStatusCode(Uaether.Core.StatusCode statusCode) =>
         unchecked((uint)statusCode.ToRawValue());
@@ -888,8 +942,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         IDriver driver,
         NodeMapping mapping,
         CompiledTransformPipeline[] inboundPipelines,
-        CompiledTransformPipeline[] outboundPipelines,
-        StructureValueCodec? structure)
+        CompiledTransformPipeline[] outboundPipelines)
     {
         public readonly object Sync = new();
         public readonly NodeEntry Entry = entry;
@@ -898,9 +951,6 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         public readonly NodeMapping Mapping = mapping;
         public readonly CompiledTransformPipeline[] InboundPipelines = inboundPipelines;
         public readonly CompiledTransformPipeline[] OutboundPipelines = outboundPipelines;
-
-        /// <summary>単一ノードモード A の構造体Codec。スカラーノードは null（→ §4.5.3 A）。</summary>
-        public readonly StructureValueCodec? Structure = structure;
         public readonly object ReadSync = new();
         public readonly object DriverSync = new();
         public object? LastUsableValue;
