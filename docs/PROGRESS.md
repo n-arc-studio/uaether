@@ -26,16 +26,17 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 
 - TFM: net10.0（LTS）へ更新済み（`Directory.Build.props` 一元化 / CI `10.0.x`）
 - ビルド: `dotnet build uaether.slnx` 警告 0・エラー 0
-- テスト: 318 件成功（Core 100 / Drivers 47 / AddressSpace 66 / Server 58 / Transforms 5 / Host 37 / Integration 5）。
+- テスト: 326 件成功（Core 100 / Drivers 47 / AddressSpace 66 / Server 66 / Transforms 5 / Host 37 / Integration 5）。
   Integration の 5 件は `Uaether.IntegrationTests`（→ Issue #14 / #47 / #49 / #52）で、
   コアシナリオ 1 件（Modbus TCP スレーブ値変化 → UA MonitoredItem で受信）と横断 4 件
   （Method 方式 A / ApplyEdit Add→Undo / Outbound Clamp Reject / デバイス切断→Bad 品質）。
   `dotnet test uaether.slnx`（CI build ジョブ）に含む。
   AddressSpace の 66 件には NodeSet2 エクスポート／ロードと糖衣⇄NodeSet2 往復テスト 5 件（`Trait("Category","NodeSet2")`、→ Issue #18 / #1）、型ノード検証 8 件（→ Issue #1）、公式 `UANodeSet.xsd` との整合検証 3 件（`Trait("Category","Schema")`、→ Issue #13）を含む。
-  Server.Tests の 58 件には `MonitoredItemIntegrationTests` 8 件と `TypeNodeIntegrationTests` 6 件（`Trait("Category","Integration")`）を含む。
+  Server.Tests の 66 件には `MonitoredItemIntegrationTests` 8 件、`TypeNodeIntegrationTests` 6 件、`CustomTypeNodeIntegrationTests` 7 件（`Trait("Category","Integration")`）を含む。
   Host.Tests の 37 件には gRPC 残課題（→ Issue #9 / #10 / #11）の `GrpcErrorMapperTests`・`CallProgressTrackerTests`・`ImportTests`、NodeIdMap 永続化の再起動シミュレーション 3 件（→ Issue #5）、設定検証 6 件（→ Issue #12）を含む。
   Subscription / MonitoredItem（#20）の subscribe・Deadband・Queue・Sampling 交渉・Delete・Transfer がすべて green。
   型ノード（#1）の HasSubtype 接続・IsAbstract / InverseName / Symmetric 反映がすべて green
+  カスタム Structure / Enumeration（#4）の実体 DataType ノード・Default Binary エンコーディング・DataTypeDefinition・構造体値（ExtensionObject）読み書き往復がすべて green
   Core.Tests の 100 件には `NodeId` / `StatusCode` / `DataValue` / `QualifiedName` の単体テスト（→ Issue #15）を含む。
 - ライセンス: `pwsh build/check-licenses.ps1` 40 依存で合格
 - GUI: `dotnet run --project src/Uaether.Host` → `http://localhost:5000` で

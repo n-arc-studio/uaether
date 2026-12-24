@@ -21,7 +21,23 @@ public static class UaetherDataTypeMapper
     /// <param name="dataType">uaether のデータ型名。</param>
     /// <param name="model">型宣言を含むアドレス空間。</param>
     /// <returns>OPC UA DataType NodeId。</returns>
-    public static NodeId Map(string dataType, AddressSpaceModel model)
+    /// <remarks>
+    /// カスタム Structure / Enumeration は基底型（Structure / Enumeration）へフォールバックする。
+    /// サーバー公開時は <see cref="Map(string, AddressSpaceModel, ushort)"/> で実体 NodeId を使う（→ Issue #4）。
+    /// </remarks>
+    public static NodeId Map(string dataType, AddressSpaceModel model) =>
+        Map(dataType, model, namespaceIndex: 0);
+
+    /// <summary>
+    /// データ型名を OPC UA DataType NodeId に変換する。カスタム Structure / Enumeration は
+    /// <paramref name="namespaceIndex"/> の名前空間にある実体型ノード（<see cref="UaetherTypeNodeIds"/>）へ対応付ける（→ Issue #4）。
+    /// </summary>
+    /// <param name="dataType">uaether のデータ型名。</param>
+    /// <param name="model">型宣言を含むアドレス空間。</param>
+    /// <param name="namespaceIndex">カスタム型ノードのサーバー側名前空間インデックス。0 なら基底型へフォールバック。</param>
+    /// <returns>OPC UA DataType NodeId。</returns>
+    /// <exception cref="ArgumentException">未対応のデータ型名。</exception>
+    public static NodeId Map(string dataType, AddressSpaceModel model, ushort namespaceIndex)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataType);
         ArgumentNullException.ThrowIfNull(model);
@@ -79,12 +95,16 @@ public static class UaetherDataTypeMapper
 
         if (model.FindStructureType(dataType) is not null)
         {
-            return DataTypeIds.Structure;
+            return namespaceIndex == 0
+                ? DataTypeIds.Structure
+                : new NodeId(UaetherTypeNodeIds.TypeIdString(dataType), namespaceIndex);
         }
 
         if (model.FindEnumType(dataType) is not null)
         {
-            return DataTypeIds.Enumeration;
+            return namespaceIndex == 0
+                ? DataTypeIds.Enumeration
+                : new NodeId(UaetherTypeNodeIds.TypeIdString(dataType), namespaceIndex);
         }
 
         throw new ArgumentException($"未対応の OPC UA データ型です: {dataType}", nameof(dataType));

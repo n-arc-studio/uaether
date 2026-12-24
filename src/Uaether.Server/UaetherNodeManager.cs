@@ -86,6 +86,8 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     public override void CreateAddressSpace(IDictionary<UaNodeId, IList<IReference>> externalReferences)
     {
         var states = new Dictionary<Uaether.Core.NodeId, NodeState>();
+        CreateCustomTypeNodes(externalReferences);
+
         var entries = _model.Nodes.ToDictionary(node => node.NodeId);
         var pending = entries.Values.ToList();
 
@@ -215,7 +217,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
 
         if (typeState is BaseVariableTypeState variableType && !string.IsNullOrWhiteSpace(entry.DataType))
         {
-            variableType.DataType = UaetherDataTypeMapper.Map(entry.DataType, _model);
+            variableType.DataType = MapDataType(entry.DataType);
             variableType.ValueRank = UaetherDataTypeMapper.MapValueRank(entry.ValueRank);
         }
 
@@ -257,6 +259,132 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         {
             AddExternalReference(state.SuperTypeId, ReferenceTypeIds.HasSubtype, false, state.NodeId, externalReferences);
         }
+    }
+
+    /// <summary>
+    /// カスタム Structure / Enumeration の宣言から、閲覧可能な DataType ノードと
+    /// 既定バイナリエンコーディングノードを生成する（→ Issue #4）。
+    /// 変数の DataType がこれらの NodeId を参照するため、変数より先に作成する。
+    /// </summary>
+    private void CreateCustomTypeNodes(IDictionary<UaNodeId, IList<IReference>> externalReferences)
+    {
+        var ns = GetSdkNamespaceIndex(_model.Namespaces.GetUri(UaetherTypeNodeIds.ModelNamespaceIndex)
+            ?? throw new InvalidOperationException("型宣言の名前空間が未登録です"));
+
+        foreach (var structure in _model.StructureTypes)
+        {
+            var typeId = new UaNodeId(UaetherTypeNodeIds.TypeIdString(structure.Name), ns);
+            var encodingId = new UaNodeId(UaetherTypeNodeIds.EncodingIdString(structure.Name, UaetherTypeNodeIds.DefaultBinaryBrowseName), ns);
+            var superType = structure.BaseType is { } baseName && _model.FindStructureType(baseName) is not null
+                ? new UaNodeId(UaetherTypeNodeIds.TypeIdString(baseName), ns)
+                : new UaNodeId(DataTypeIds.Structure);
+
+            // TypeId / BinaryEncodingId は SDK 側で読み取り専用（ComplexTypeSystem が読込時に設定）。既定エンコーディングは
+            // DefaultEncodingId と HasEncoding 子ノードで表現する（→ Issue #4）。
+            var definition = new StructureDefinition
+            {
+                DefaultEncodingId = encodingId,
+                BaseDataType = superType,
+                StructureType = StructureType.Structure,
+            };
+            foreach (var field in structure.Fields)
+            {
+                definition.Fields.Add(new StructureField
+                {
+                    Name = field.Name,
+                    Description = string.IsNullOrEmpty(field.Description)
+                        ? null
+                        : new Opc.Ua.LocalizedText(field.Description),
+                    DataType = UaetherDataTypeMapper.Map(field.DataType, _model, ns),
+                    ValueRank = UaetherDataTypeMapper.MapValueRank(field.ValueRank),
+                    ArrayDimensions = field.ArrayDimensions is { Length: > 0 } dims
+                        ? new UInt32Collection(dims)
+                        : null,
+                });
+            }
+
+            var typeState = new DataTypeState
+            {
+                NodeId = typeId,
+                BrowseName = new Opc.Ua.QualifiedName(structure.Name, ns),
+                DisplayName = new Opc.Ua.LocalizedText(structure.Name),
+                SymbolicName = structure.Name,
+                SuperTypeId = superType,
+                DataTypeDefinition = new ExtensionObject(definition),
+            };
+            WireCustomSupertype(typeState, externalReferences);
+            AddEncodingNode(typeState, encodingId, ns);
+            AddPredefinedNode(SystemContext, typeState);
+            AddTypesToTypeTree(typeState);
+            // サーバーの型テーブルに既定バイナリエンコーディングを登録し、
+            // ExtensionObject 値の検証が通るようにする（→ Issue #4）。
+            Server.TypeTree.AddEncoding(typeId, new ExpandedNodeId(encodingId));
+        }
+
+        foreach (var enumType in _model.EnumTypes)
+        {
+            var typeId = new UaNodeId(UaetherTypeNodeIds.TypeIdString(enumType.Name), ns);
+            var definition = new EnumDefinition();
+            foreach (var field in enumType.Fields)
+            {
+                definition.Fields.Add(new EnumField
+                {
+                    Name = field.Name,
+                    Value = field.Value,
+                    DisplayName = string.IsNullOrEmpty(field.DisplayName)
+                        ? null
+                        : new Opc.Ua.LocalizedText(field.DisplayName),
+                });
+            }
+
+            var typeState = new DataTypeState
+            {
+                NodeId = typeId,
+                BrowseName = new Opc.Ua.QualifiedName(enumType.Name, ns),
+                DisplayName = new Opc.Ua.LocalizedText(enumType.Name),
+                SymbolicName = enumType.Name,
+                SuperTypeId = new UaNodeId(DataTypeIds.Enumeration),
+                DataTypeDefinition = new ExtensionObject(definition),
+            };
+            WireCustomSupertype(typeState, externalReferences);
+            AddPredefinedNode(SystemContext, typeState);
+            AddTypesToTypeTree(typeState);
+        }
+    }
+
+    /// <summary>カスタム型を HasSubtype でスーパータイプ（標準型またはモデル内型）に接続する。</summary>
+    private void WireCustomSupertype(
+        BaseTypeState state,
+        IDictionary<UaNodeId, IList<IReference>> externalReferences)
+    {
+        state.AddReference(ReferenceTypeIds.HasSubtype, true, new ExpandedNodeId(state.SuperTypeId));
+        AddExternalReference(state.SuperTypeId, ReferenceTypeIds.HasSubtype, false, state.NodeId, externalReferences);
+    }
+
+    /// <summary>
+    /// 構造体の既定バイナリエンコーディングノード（NodeClass=Variable, TypeDefinition=DataTypeEncodingType）を
+    /// HasEncoding で型ノードに接続する（→ Issue #4）。型ノードの子として追加し、
+    /// 双向の HasEncoding 参照を明示する。Browse の NodeClass フィルタが解決できるよう
+    /// ノードマネージャーにも明示登録する。
+    /// </summary>
+    private void AddEncodingNode(BaseTypeState typeState, UaNodeId encodingId, ushort ns)
+    {
+        // DataTypeEncodingType は VariableType i=58（SDK に定数なし → UA Part 5 附表 A）
+        var encoding = new BaseDataVariableState(typeState)
+        {
+            NodeId = encodingId,
+            BrowseName = new Opc.Ua.QualifiedName(UaetherTypeNodeIds.DefaultBinaryBrowseName, ns),
+            DisplayName = new Opc.Ua.LocalizedText(UaetherTypeNodeIds.DefaultBinaryBrowseName),
+            SymbolicName = UaetherTypeNodeIds.DefaultBinaryBrowseName,
+            TypeDefinitionId = new UaNodeId(58),
+            DataType = DataTypeIds.Structure,
+            ValueRank = ValueRanks.Scalar,
+            ReferenceTypeId = ReferenceTypeIds.HasEncoding,
+        };
+        typeState.AddReference(ReferenceTypeIds.HasEncoding, true, new ExpandedNodeId(encodingId));
+        encoding.AddReference(ReferenceTypeIds.HasEncoding, false, new ExpandedNodeId(typeState.NodeId));
+        typeState.AddChild(encoding);
+        AddPredefinedNode(SystemContext, encoding);
     }
 
     /// <summary>
@@ -305,10 +433,24 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     private Argument ToSdkArgument(ArgumentDeclaration argument) => new()
     {
         Name = argument.Name,
-        DataType = UaetherDataTypeMapper.Map(argument.DataType, _model),
+        DataType = MapDataType(argument.DataType),
         ValueRank = UaetherDataTypeMapper.MapValueRank(argument.ValueRank),
         Description = new Opc.Ua.LocalizedText(argument.Description ?? argument.Name),
     };
+
+    /// <summary>
+    /// uaether のデータ型名をサーバー側 NodeId へ変換する。
+    /// カスタム Structure / Enumeration は実体型ノードへ対応付ける（→ Issue #4）。
+    /// </summary>
+    private UaNodeId MapDataType(string dataType)
+    {
+        var isCustom = _model.FindStructureType(dataType) is not null || _model.FindEnumType(dataType) is not null;
+        var ns = isCustom
+            ? GetSdkNamespaceIndex(_model.Namespaces.GetUri(UaetherTypeNodeIds.ModelNamespaceIndex)
+                ?? throw new InvalidOperationException("型宣言の名前空間が未登録です"))
+            : (ushort)0;
+        return UaetherDataTypeMapper.Map(dataType, _model, ns);
+    }
 
     private static PropertyState<Argument[]> CreateArgumentsProperty(
         MethodState method,
@@ -337,7 +479,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             throw new InvalidOperationException($"Variable に DataType がありません: {entry.NodeId}");
         }
 
-        variable.DataType = UaetherDataTypeMapper.Map(entry.DataType, _model);
+        variable.DataType = MapDataType(entry.DataType);
         variable.ValueRank = UaetherDataTypeMapper.MapValueRank(entry.ValueRank);
         variable.ArrayDimensions = entry.ArrayDimensions is null
             ? null
@@ -448,7 +590,15 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         };
         var inboundPipelines = GetPipelines(entry, TransformDirection.Inbound);
         var outboundPipelines = GetPipelines(entry, TransformDirection.Outbound);
-        var binding = new VariableBinding(entry, variable, registration.Driver, mapping, inboundPipelines, outboundPipelines);
+        // 単一ノードモード A: ドライバの raw bytes ⇄ 構造体値の Codec を宣言から解決する（→ Issue #45）。
+        // 読み時はデコード、書き時はエンコードしてデバイスへ 1 ブロック送出する。
+        var decodeTypeName = StripNamespace(declaration.Decode ?? entry.DataType);
+        var structureCodec = StructureValueCodec.TryCreate(_model, decodeTypeName, declaration.ByteOrder, declaration.Packing);
+        var binding = new VariableBinding(entry, variable, registration.Driver, mapping, inboundPipelines, outboundPipelines)
+        {
+            StructureCodec = structureCodec,
+            StructureTypeName = structureCodec is null ? null : decodeTypeName,
+        };
         variable.Handle = binding;
         _bindings[variable.NodeId] = binding;
 
@@ -460,9 +610,10 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             registration.Driver.Capabilities.MinSamplingInterval.TotalMilliseconds);
         binding.PullTtl = TimeSpan.FromMilliseconds(variable.MinimumSamplingInterval);
 
+        // 構造体ノード（単一ノードモード A）は Outbound パイプライン未宣言でもデバイスへ書き込める（→ Issue #4 / §4.5.3 A）。
         variable.AccessLevel = UaetherAccessLevelMapper.Map(
             entry.AccessLevel,
-            outboundPipelines.Length > 0,
+            outboundPipelines.Length > 0 || structureCodec is not null,
             registration.Driver is IWritableDriver);
         variable.UserAccessLevel = variable.AccessLevel;
     }
@@ -649,6 +800,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         // 期限切れのときだけドライバへ 1 回読む（→ §8.4.2 読みキャッシュ）。
         if (TryGetCachedValue(binding, out value, out statusCode, out timestamp))
         {
+            value = ToUaValue(binding, value);
             return ServiceResult.Good;
         }
 
@@ -656,6 +808,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         {
             if (TryGetCachedValue(binding, out value, out statusCode, out timestamp))
             {
+                value = ToUaValue(binding, value);
                 return ServiceResult.Good;
             }
 
@@ -675,8 +828,25 @@ public sealed class UaetherNodeManager : CustomNodeManager2
 
             ApplyDriverValue(binding, read, notify: false);
             TryGetCachedValue(binding, out value, out statusCode, out timestamp);
+            value = ToUaValue(binding, value);
             return ServiceResult.Good;
         }
+    }
+
+    /// <summary>
+    /// 構造体ノードの読み取り値を OPC UA の ExtensionObject（Binary）へ変換する（→ Issue #4）。
+    /// スカラーノードや既に ExtensionObject の値はそのまま返す。
+    /// </summary>
+    private object ToUaValue(VariableBinding binding, object? value)
+    {
+        if (binding.StructureCodec is null || value is not StructureValue structureValue)
+        {
+            return value!;
+        }
+
+        var ns = GetSdkNamespaceIndex(_model.Namespaces.GetUri(UaetherTypeNodeIds.ModelNamespaceIndex)
+            ?? throw new InvalidOperationException("型宣言の名前空間が未登録です"));
+        return StructureUaCodec.ToExtensionObject(_model, binding.StructureTypeName!, structureValue, Server.MessageContext, ns);
     }
 
     private static bool TryGetCachedValue(
@@ -712,8 +882,49 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     {
         if (node.Handle is not VariableBinding binding ||
             (binding.Entry.AccessLevel & Uaether.AddressSpace.AccessLevel.CurrentWrite) == 0 ||
-            binding.OutboundPipelines.Length == 0 ||
             binding.Driver is not IWritableDriver writableDriver)
+        {
+            return StatusCodes.BadNotWritable;
+        }
+
+        // 構造体ノード: ExtensionObject ⇄ raw bytes 変換後にデバイスへ 1 ブロック書き込む（→ Issue #4 / §4.5.3 A）。
+        // Outbound パイプライン未宣言でも書き込み可能（スカラーは従来どおり Outbound 必須、→ §4.6.4）。
+        if (binding.StructureCodec is { } codec)
+        {
+            if (value is not ExtensionObject extension || extension.Body is not byte[] body)
+            {
+                return StatusCodes.BadTypeMismatch;
+            }
+
+            var decoded = StructureUaCodec.Decode(_model, binding.StructureTypeName!, body, Server.MessageContext);
+            var transformedStructure = ApplyPipelines(
+                binding.Entry,
+                binding.OutboundPipelines,
+                decoded,
+                Uaether.Core.StatusCode.Good);
+            if (!transformedStructure.StatusCode.IsUsable)
+            {
+                return ToSdkStatusCode(transformedStructure.StatusCode);
+            }
+
+            if (transformedStructure.Value is not StructureValue structureValue)
+            {
+                return StatusCodes.BadTypeMismatch;
+            }
+
+            var structureResult = writableDriver.WriteAsync(binding.Mapping, codec.Encode(structureValue), CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+            if (!structureResult.IsGood)
+            {
+                return ToSdkStatusCode(structureResult);
+            }
+
+            SetVariableValue(binding, new Uaether.Core.DataValue(structureValue));
+            return ServiceResult.Good;
+        }
+
+        if (binding.OutboundPipelines.Length == 0)
         {
             return StatusCodes.BadNotWritable;
         }
@@ -750,6 +961,13 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         Uaether.Core.DataValue rawValue,
         bool notify = true)
     {
+        // 構造体ノードはドライバの raw bytes を先に構造体値へデコードする（→ §4.5.3 A）。
+        // デコード失敗は BadDecodingError（前回有効値の保持は SetVariableValue 側）。
+        if (binding.StructureCodec is { } codec)
+        {
+            rawValue = codec.Decode(rawValue);
+        }
+
         var transformed = ApplyPipelines(
             binding.Entry,
             binding.InboundPipelines,
@@ -892,6 +1110,17 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             .Select(TransformPipelineCompiler.Compile)
             .ToArray();
 
+    private static string StripNamespace(string? typeName)
+    {
+        if (string.IsNullOrWhiteSpace(typeName))
+        {
+            return string.Empty;
+        }
+
+        var colon = typeName.LastIndexOf(':');
+        return colon >= 0 ? typeName[(colon + 1)..] : typeName;
+    }
+
     private UaNodeId ToSdkNodeId(Uaether.Core.NodeId nodeId)
     {
         var namespaceIndex = nodeId.NamespaceIndex == 0
@@ -961,6 +1190,12 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         public IDisposable? DriverSubscription;
         public bool PushActive;
         public int ActiveMonitoredItemCount;
+
+        /// <summary>構造体ノードの raw bytes ⇄ 構造体値 Codec。スカラーノードは null（→ Issue #45）。</summary>
+        public StructureValueCodec? StructureCodec;
+
+        /// <summary>構造体ノードの型名（UA エンコーディング変換用）。Codec が null なら null。</summary>
+        public string? StructureTypeName;
     }
 
     private sealed class MethodBinding(

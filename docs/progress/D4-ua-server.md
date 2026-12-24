@@ -45,16 +45,36 @@
 
 ## 残課題
 
-- `DataType` の NodeEntry は未対応（起動時に明示的にエラー。→ Issue #4 でカスタム Structure / Enum の実体と併せて対応）
+- ~~`DataType` の NodeEntry は未対応（起動時に明示的にエラー。→ Issue #4 でカスタム Structure / Enum の実体と併せて対応）~~
+  → 対応済み（Issue #4）: カスタム Structure / Enumeration の実体 DataType ノードと Default Binary エンコーディングノードを生成し、変数の DataType は実体 NodeId を参照する
 - Method の方式 C（スクリプト実行 / Jint）、`MethodLock`、実行タイムアウト、`AuditMethodCallEvent` は未実装
 - Method の入力/出力引数の値検証（型・個数）は未実施
-- カスタム Structure / Enumeration の実体 NodeId / Encoding ノードは未生成。現在は標準の Structure / Enumeration DataType を割り当てる
+- ~~カスタム Structure / Enumeration の実体 NodeId / Encoding ノードは未生成。現在は標準の Structure / Enumeration DataType を割り当てる~~
+  → 対応済み（Issue #4、下記「カスタム型ノード（Issue #4）」）
 - ~~Host の Sugar XML 読込時は `NodeIdMap` をインメモリ生成するため、自動採番の永続化は未対応~~
   → 対応済み（Issue #5）: `Uaether:AddressSpace:NodeIdMapPath` に JSON パスを指定すると
   起動時に復元・リロード後に保存し、再起動後も自動採番が巻き戻らない（`NodeIdMapStore`）
 - ~~`Uaether:Server` / `Uaether:Devices` の設定スキーマと検証は D6 で整理する~~
   → 対応済み（Issue #12、[D6-appsettings-schema.md](D6-appsettings-schema.md)）:
   起動時に `UaetherConfigValidator` へ渡し、不正設定は明確なエラーで起動中止
+
+## カスタム型ノード（Issue #4）
+
+- `UaetherTypeNodeIds`（AddressSpace）でカスタム型ノードの NodeId 文字列規約を一元化: 型 = `uaether:type:{Name}`、既定バイナリエンコーディング = `uaether:type:{Name}:Default Binary`（モデル名前空間 ns=1 → サーバー側では登録 URI の実インデックス）
+- `UaetherDataTypeMapper.Map(dataType, model, namespaceIndex)`: カスタム Structure / Enumeration は基底型（Structure / Enumeration）ではなく実体 NodeId へ対応付ける（`namespaceIndex = 0` は従来どおり基底型へフォールバック）
+- `UaetherNodeManager.CreateCustomTypeNodes`: 変数ノードより前に `DataTypeState` を生成し、`StructureDefinition` / `EnumDefinition` を `DataTypeDefinition`（ExtensionObject）として格納。スーパータイプは `HasSubtype`（モデル内型は双向、標準型は `AddExternalReference`）で接続し、`AddTypesToTypeTree` でサーバーの型ツリーに登録
+- 構造体ごとに Default Binary エンコーディングノード（NodeClass=Variable、TypeDefinition=DataTypeEncodingType i=58）を型ノードの子として追加し、`Server.TypeTree.AddEncoding(typeId, encodingId)` で登録（これがないと ExtensionObject 値の書き込みが SDK 側検証で `BadTypeMismatch` になる）
+- 読み: `StructureValue` → `StructureUaCodec.ToExtensionObject`（UA 標準バイナリ形式、TypeId は Default Binary の NodeId）で ExtensionObject 化。書き: ExtensionObject の Binary Body → `StructureUaCodec.Decode` → Outbound パイプライン → `StructureValueCodec.Encode` でデバイスへ 1 ブロック書き込み
+- 構造体ノード（単一ノードモード A）は Outbound パイプライン未宣言でも `AccessLevel.CurrentWrite` を付与（`UaetherAccessLevelMapper.Map` の `hasOutboundPipeline` 引数に `structureCodec is not null` を OR）
+- **SDK 1.5.378.210 の落とし穴**:
+  - `StructureDefinition.TypeId` / `BinaryEncodingId` は読み取り専用（ComplexTypeSystem が読込時に設定）。`DefaultEncodingId` と `BaseDataType`（NodeId 型）のみ設定する
+  - `DataTypeState.DataTypeDefinition` の型は `ExtensionObject`（`StructureDefinition` そのものではない）→ `new ExtensionObject(definition)` でラップ
+  - `ExtensionObject.Encoding` の setter は非 public → `new ExtensionObject(ExpandedNodeId, byte[])` ctor で Binary Body を設定
+  - `BinaryEncoder` / `BinaryDecoder` に `MessageContext` プロパティはない → `IServiceMessageContext` を ctor 経由で渡す（`ISystemContext` は `IServiceMessageContext` ではないので `Server.MessageContext` を使う）
+  - `DataTypeEncodingType` 定数は SDK に存在しない → `new UaNodeId(58)`（UA Part 5 附表 A）
+  - `StructureField.ArrayDimensions` は `UInt32Collection`
+  - クライアントの `ReadNodeAsync` は `DataTypeDefinition.Body` を `StructureDefinition` / `EnumDefinition` に自動デコードする（`byte[]` ではない）
+  - `Browser` で `ReferenceTypeId = HasEncoding` + `NodeClassMask` の組み合わせは参照が除外される。フィルタなし Browse + クライアント側検証で対応
 
 ## 型ノード公開（Issue #1）
 

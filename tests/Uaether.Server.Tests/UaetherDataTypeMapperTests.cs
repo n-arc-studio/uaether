@@ -32,6 +32,19 @@ public sealed class UaetherDataTypeMapperTests
     }
 
     [Fact]
+    public void Map_with_namespace_returns_custom_type_entity_node_ids()
+    {
+        var model = new AddressSpaceModel();
+        model.AddStructureType(new StructureTypeDeclaration { Name = "Telemetry" });
+        model.AddEnumType(new EnumTypeDeclaration { Name = "Mode" });
+
+        Assert.Equal(new NodeId("uaether:type:Telemetry", 2), UaetherDataTypeMapper.Map("Telemetry", model, 2));
+        Assert.Equal(new NodeId("uaether:type:Mode", 2), UaetherDataTypeMapper.Map("Mode", model, 2));
+        // 標準型は名前空間に関係なく ns=0 のまま
+        Assert.Equal(DataTypeIds.Double, UaetherDataTypeMapper.Map("Double", model, 2));
+    }
+
+    [Fact]
     public void Map_rejects_unknown_type_names()
     {
         var exception = Assert.Throws<ArgumentException>(

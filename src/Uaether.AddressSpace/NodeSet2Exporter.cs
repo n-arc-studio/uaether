@@ -214,7 +214,8 @@ public sealed class NodeSet2Exporter
         return "i=24"; // 未マップ（抽象型等）は Variant。原文字列は config に保持
     }
 
-    private static NodeId TypeNodeId(string typeName) => new($"uaether:type:{typeName}", 1);
+    // 型 NodeId はサーバー側（UaetherNodeManager）と同一規約を共有する（→ Issue #4）
+    private static NodeId TypeNodeId(string typeName) => UaetherTypeNodeIds.For(typeName);
 
     // ===== 構造体型 / 列挙型 =====
 
