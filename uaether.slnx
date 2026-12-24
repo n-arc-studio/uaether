@@ -16,6 +16,7 @@
     <Project Path="tests/Uaether.Core.Tests/Uaether.Core.Tests.csproj" />
     <Project Path="tests/Uaether.Drivers.Tests/Uaether.Drivers.Tests.csproj" />
     <Project Path="tests/Uaether.Host.Tests/Uaether.Host.Tests.csproj" />
+    <Project Path="tests/Uaether.IntegrationTests/Uaether.IntegrationTests.csproj" />
     <Project Path="tests/Uaether.Server.Tests/Uaether.Server.Tests.csproj" />
     <Project Path="tests/Uaether.Transforms.Tests/Uaether.Transforms.Tests.csproj" />
   </Folder>

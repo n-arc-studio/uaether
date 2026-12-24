@@ -601,15 +601,15 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     }
 
     /// <summary>
-    /// ドライバが自発購読に対応し、このノードにアクティブな MonitoredItem が
-    /// 存在する場合のみ、ドライバ購読を開始する（→ §8.4.2 「購読がない
-    /// Variable はポーリングしない」）。
+    /// このノードにアクティブな MonitoredItem が存在する場合のみ、
+    /// ドライバ購読を開始する（→ §8.4.2 「購読がない Variable はポーリングしない」）。
+    /// ネイティブの自発購読を持たないドライバは Subscribe 内部でポーリングするため、
+    /// SupportsSubscribe の値に関係なく Subscribe を使う。
     /// </summary>
     private void EnsureDriverSubscription(VariableBinding binding)
     {
         if (binding.PushActive ||
-            binding.Driver is not IReadableDriver readable ||
-            !binding.Driver.Capabilities.SupportsSubscribe)
+            binding.Driver is not IReadableDriver readable)
         {
             return;
         }

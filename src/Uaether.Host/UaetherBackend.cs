@@ -132,7 +132,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<UaetherBackend>();
         _schemaPath = Path.Combine(AppContext.BaseDirectory, "schemas", "uaether-sugar.xsd");
-        _currentXml = DemoModel.Xml;
+        _currentXml = configuration["Uaether:AddressSpaceXml"] ?? DemoModel.Xml;
         _model = BuildModel(_currentXml);
     }
 
