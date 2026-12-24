@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>uaether Web UI — React 完成イメージ</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg-panel: #171a23;
+    --bg-panel-2: #1e2230;
+    --bg-hover: #252a3a;
+    --border: #2b3145;
+    --text: #e6e9f0;
+    --text-dim: #8b93a7;
+    --accent: #4f8ef7;
+    --accent-dim: #345d9e;
+    --ok: #34c97a;
+    --warn: #e8b93e;
+    --bad: #f05a5a;
+    --mono: "Cascadia Code", "Consolas", monospace;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--text);
+    display: grid; grid-template-columns: 220px 1fr; grid-template-rows: 56px 1fr;
+    height: 100vh; overflow: hidden; font-size: 14px;
+  }
+
+  /* ===== Sidebar ===== */
+  aside {
+    grid-row: 1 / 3; background: var(--bg-panel); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 16px 12px;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px; }
+  .logo-mark {
+    width: 32px; height: 32px; border-radius: 8px; flex: none;
+    background: linear-gradient(135deg, var(--accent), #7c5cf7);
+    display: grid; place-items: center; font-weight: 700; color: #fff; font-size: 15px;
+  }
+  .logo b { font-size: 16px; letter-spacing: .5px; }
+  .logo small { display: block; color: var(--text-dim); font-size: 11px; font-weight: 400; }
+  nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius);
+    color: var(--text-dim); cursor: pointer; user-select: none; transition: .15s;
+  }
+  .nav-item:hover { background: var(--bg-hover); color: var(--text); }
+  .nav-item.active { background: var(--accent-dim); color: #fff; }
+  .nav-item svg { width: 18px; height: 18px; flex: none; }
+  .side-footer { font-size: 11px; color: var(--text-dim); padding: 12px 8px; border-top: 1px solid var(--border); line-height: 1.7; }
+  .side-footer code { font-family: var(--mono); font-size: 10px; word-break: break-all; }
+
+  /* ===== Topbar ===== */
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 0 24px;
+    background: var(--bg-panel); border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 17px; font-weight: 600; }
+  .search {
+    margin-left: auto; display: flex; align-items: center; gap: 8px;
+    background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 7px 12px; width: 320px;
+  }
+  .search input { background: none; border: none; outline: none; color: var(--text); width: 100%; font-size: 13px; }
+  .search kbd { font-family: var(--mono); font-size: 10px; color: var(--text-dim); border: 1px solid var(--border); border-radius: 4px; padding: 2px 5px; }
+  .topbar-status { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--text-dim); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .dot.bad { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
+  .dot.warn { background: var(--warn); }
+
+  /* ===== Layout ===== */
+  main { overflow-y: auto; padding: 24px; }
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* ===== Cards ===== */
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 28px; }
+  .card {
+    background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 18px; position: relative;
+  }
+  .card .label { font-size: 12px; color: var(--text-dim); margin-bottom: 8px; display: flex; justify-content: space-between; }
+  .card .value { font-size: 26px; font-weight: 650; }
+  .card .sub { font-size: 11px; color: var(--text-dim); margin-top: 6px; display: flex; align-items: center; gap: 6px; }
+  .card .sub .copy { cursor: pointer; color: var(--accent); }
+  .card.good .value { color: var(--ok); }
+  .card.bad .value { color: var(--bad); }
+
+  /* ===== Sections / tables ===== */
+  .section-head { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+  .section-head h2 { font-size: 15px; font-weight: 600; }
+  .section-head .count { font-size: 11px; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 99px; padding: 2px 9px; color: var(--text-dim); }
+  .section-head .spacer { flex: 1; }
+  .filter-input {
+    background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 6px 10px; font-size: 12px; width: 220px; outline: none;
+  }
+  .filter-input:focus { border-color: var(--accent); }
+  .chips { display: flex; gap: 6px; }
+  .chip {
+    font-size: 11px; padding: 5px 12px; border-radius: 99px; cursor: pointer; user-select: none;
+    border: 1px solid var(--border); color: var(--text-dim); background: var(--bg-panel-2);
+  }
+  .chip.on { background: var(--accent-dim); border-color: var(--accent); color: #fff; }
+  table { width: 100%; border-collapse: collapse; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  th { text-align: left; font-size: 11px; color: var(--text-dim); font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg-panel-2); }
+  td { padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--bg-hover); }
+  td.num { font-family: var(--mono); }
+  .badge { font-size: 11px; padding: 2px 9px; border-radius: 99px; font-family: var(--mono); }
+  .badge.ok { background: rgba(52,201,122,.15); color: var(--ok); border: 1px solid rgba(52,201,122,.35); }
+  .badge.bad { background: rgba(240,90,90,.15); color: var(--bad); border: 1px solid rgba(240,90,90,.35); }
+  .badge.warn { background: rgba(232,185,62,.15); color: var(--warn); border: 1px solid rgba(232,185,62,.35); }
+  .badge.info { background: rgba(79,142,247,.15); color: var(--accent); border: 1px solid rgba(79,142,247,.35); }
+  .spark { vertical-align: middle; }
+  .row-bad td { background: rgba(240,90,90,.06); }
+
+  /* ===== Buttons ===== */
+  .btn {
+    font-size: 12px; padding: 6px 14px; border-radius: 6px; cursor: pointer; border: 1px solid var(--border);
+    background: var(--bg-panel-2); color: var(--text); transition: .15s;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #619bf5; }
+  .btn.danger { color: var(--bad); border-color: rgba(240,90,90,.4); }
+  .btn.danger:hover { background: rgba(240,90,90,.12); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.sm { padding: 4px 10px; font-size: 11px; }
+  .btn-group { display: flex; gap: 8px; }
+
+  /* ===== Methods ===== */
+  .method-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .method-card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+  .method-card h3 { font-size: 13px; margin-bottom: 4px; }
+  .method-card .nid { font-family: var(--mono); font-size: 11px; color: var(--text-dim); margin-bottom: 10px; }
+  .method-card .foot { display: flex; justify-content: space-between; align-items: center; }
+  .method-card .last { font-size: 11px; color: var(--text-dim); }
+  .confirm-flag { font-size: 10px; color: var(--warn); border: 1px dashed rgba(232,185,62,.5); border-radius: 4px; padding: 1px 6px; }
+
+  /* ===== Devices ===== */
+  .dev-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  .dev-card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+  .dev-card .head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .dev-card .head b { font-family: var(--mono); font-size: 14px; }
+  .dev-card .head .spacer { flex: 1; }
+  .kv { display: grid; grid-template-columns: 90px 1fr; gap: 4px 10px; font-size: 12px; margin-bottom: 12px; }
+  .kv dt { color: var(--text-dim); }
+  .kv dd { font-family: var(--mono); }
+  .dev-card .foot { display: flex; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
+  .dev-card .foot .spacer { flex: 1; }
+  .err-line { font-size: 11px; color: var(--bad); background: rgba(240,90,90,.08); border-radius: 6px; padding: 6px 10px; margin-bottom: 12px; font-family: var(--mono); }
+
+  /* ===== AddressSpace ===== */
+  .as-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  .as-toolbar .spacer { flex: 1; }
+  .as-layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; }
+  .tree-panel, .detail-panel { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); }
+  .panel-head { padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-dim); display: flex; align-items: center; gap: 8px; }
+  .tree { padding: 8px 6px; max-height: 460px; overflow-y: auto; }
+  .tree-node {
+    display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 6px;
+    cursor: pointer; font-size: 13px; user-select: none;
+  }
+  .tree-node:hover { background: var(--bg-hover); }
+  .tree-node.sel { background: var(--accent-dim); color: #fff; }
+  .tree-node .tw { width: 14px; color: var(--text-dim); font-size: 10px; flex: none; }
+  .tree-node .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree-node .cls { font-size: 10px; color: var(--text-dim); font-family: var(--mono); }
+  .tree-node.sel .cls { color: #cfd9ee; }
+  .tree-children { margin-left: 16px; }
+  .detail-panel .body { padding: 16px; }
+  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-bottom: 16px; }
+  .field label { display: block; font-size: 11px; color: var(--text-dim); margin-bottom: 5px; }
+  .field input, .field select {
+    width: 100%; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 7px 10px; font-size: 13px; outline: none; font-family: inherit;
+  }
+  .field input:focus, .field select:focus { border-color: var(--accent); }
+  .field input[readonly] { color: var(--text-dim); }
+  .field.full { grid-column: 1 / -1; }
+  .group-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 14px; }
+  .group-box > h4 { font-size: 11px; color: var(--text-dim); margin-bottom: 12px; letter-spacing: .5px; }
+  .live-preview { display: flex; align-items: baseline; gap: 14px; }
+  .live-preview .big { font-size: 30px; font-weight: 650; font-family: var(--mono); }
+  .live-preview .unit { color: var(--text-dim); font-size: 14px; }
+  .bottom-tabs { margin-top: 16px; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .tab-bar { display: flex; border-bottom: 1px solid var(--border); }
+  .tab { padding: 10px 18px; font-size: 12px; color: var(--text-dim); cursor: pointer; border-bottom: 2px solid transparent; }
+  .tab.on { color: var(--text); border-bottom-color: var(--accent); }
+  .tab .n { font-size: 10px; background: var(--bad); color: #fff; border-radius: 99px; padding: 1px 6px; margin-left: 6px; }
+  .tab-body { padding: 14px; font-family: var(--mono); font-size: 12px; line-height: 1.65; max-height: 300px; overflow-y: auto; }
+  .tab-body pre { white-space: pre-wrap; }
+  .diag-line { padding: 6px 10px; border-radius: 6px; margin-bottom: 6px; }
+  .diag-line.err { background: rgba(240,90,90,.1); color: #f58a8a; }
+  .diag-line.warn { background: rgba(232,185,62,.1); color: #e8c877; }
+  .diag-line a { color: var(--accent); text-decoration: none; }
+  .diff-add { color: var(--ok); background: rgba(52,201,122,.08); display: block; }
+  .diff-del { color: var(--bad); background: rgba(240,90,90,.08); display: block; }
+  .xml-src .ln { color: #454d66; display: inline-block; width: 28px; text-align: right; margin-right: 12px; user-select: none; }
+  .xml-src .tag { color: #7fb3ff; } .xml-src .attr { color: #c99df2; } .xml-src .val { color: #98e6a8; } .xml-src .cmt { color: #5b6478; }
+
+  /* ===== Modal / Toast ===== */
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; place-items: center; z-index: 50; }
+  .overlay.open { display: grid; }
+  .modal { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px; width: 440px; max-width: 92vw; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .modal .m-head { padding: 16px 20px; border-bottom: 1px solid var(--border); font-weight: 600; display: flex; align-items: center; gap: 10px; }
+  .modal .m-body { padding: 20px; font-size: 13px; line-height: 1.7; color: var(--text-dim); }
+  .modal .m-body b { color: var(--text); font-family: var(--mono); }
+  .modal .m-body .impact { margin-top: 12px; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 12px; }
+  .modal .m-foot { padding: 14px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 10px; }
+  .toasts { position: fixed; bottom: 84px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 60; }
+
+  /* ===== AI Assistant ===== */
+  .ai-fab {
+    position: fixed; bottom: 20px; right: 20px; width: 52px; height: 52px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent), #7c5cf7); border: none; color: #fff;
+    font-size: 20px; cursor: pointer; box-shadow: 0 8px 24px rgba(79,142,247,.4); z-index: 40;
+  }
+  .ai-panel {
+    position: fixed; top: 56px; right: 0; bottom: 0; width: 380px; background: var(--bg-panel);
+    border-left: 1px solid var(--border); display: none; flex-direction: column; z-index: 45;
+    box-shadow: -8px 0 32px rgba(0,0,0,.4);
+  }
+  .ai-panel.open { display: flex; }
+  .ai-head { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
+  .ai-head .spacer { flex: 1; }
+  .ai-model { font-size: 10px; color: var(--text-dim); border: 1px solid var(--border); border-radius: 99px; padding: 2px 8px; font-weight: 400; }
+  .ai-msgs { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .ai-msg { max-width: 90%; font-size: 12.5px; line-height: 1.65; border-radius: 10px; padding: 10px 13px; }
+  .ai-msg.user { align-self: flex-end; background: var(--accent-dim); color: #fff; border-bottom-right-radius: 3px; }
+  .ai-msg.bot { align-self: flex-start; background: var(--bg-panel-2); border: 1px solid var(--border); border-bottom-left-radius: 3px; }
+  .ai-msg .src { display: block; margin-top: 8px; font-size: 10px; color: var(--text-dim); }
+  .ai-msg pre.xml { font-family: var(--mono); font-size: 11px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 8px 0; white-space: pre-wrap; }
+  .ai-msg .btn { margin-top: 6px; }
+  .ai-input { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--border); }
+  .ai-input input { flex: 1; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 9px 12px; font-size: 13px; outline: none; }
+  .ai-input input:focus { border-color: var(--accent); }
+  .ai-note { font-size: 10px; color: var(--text-dim); padding: 0 12px 10px; }
+  .toast {
+    background: var(--bg-panel-2); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    border-radius: 8px; padding: 12px 16px; font-size: 12px; min-width: 280px; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    animation: slidein .25s ease;
+  }
+  .toast.ok { border-left-color: var(--ok); }
+  .toast.bad { border-left-color: var(--bad); }
+  .toast b { display: block; margin-bottom: 3px; font-size: 12px; }
+  .toast span { color: var(--text-dim); }
+  @keyframes slidein { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  .hint { font-size: 11px; color: var(--text-dim); margin: 20px 0 0; text-align: center; }
+</style>
+</head>
+<body>
+
+<!-- ============ Sidebar ============ -->
+<aside>
+  <div class="logo">
+    <div class="logo-mark">u</div>
+    <div><b>uaether</b><small>Edge Gateway</small></div>
+  </div>
+  <nav>
+    <div class="nav-item active" data-page="dashboard" onclick="show('dashboard', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      ダッシュボード
+    </div>
+    <div class="nav-item" data-page="devices" onclick="show('devices', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+      デバイス
+    </div>
+    <div class="nav-item" data-page="addressspace" onclick="show('addressspace', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v6M6 15v-6h12v6M6 15v3M12 15v6M18 15v3"/><circle cx="6" cy="18" r="1.5"/><circle cx="12" cy="21" r="1.5"/><circle cx="18" cy="18" r="1.5"/></svg>
+      アドレス空間
+    </div>
+  </nav>
+  <div class="side-footer">
+    OPC UA Endpoint<br>
+    <code>opc.tcp://localhost:4840/uaether</code><br><br>
+    v0.1.0-dev ・ 稼働 3 日 04:12<br>
+    証明書: 有効（残り 214 日）
+  </div>
+</aside>
+
+<!-- ============ Topbar ============ -->
+<header>
+  <h1 id="page-title">ダッシュボード</h1>
+  <div class="search">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a7" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+    <input placeholder="ノード / デバイス / メソッドを検索（NodeId・表示名）">
+    <kbd>Ctrl K</kbd>
+  </div>
+  <div class="topbar-status">
+    <span><span class="dot ok"></span> UA サーバー起動</span>
+    <span>rev <b style="font-family:var(--mono)">42</b></span>
+  </div>
+</header>
+
+<main>
+
+<!-- ================================================================ -->
+<!-- ============ Dashboard ============ -->
+<!-- ================================================================ -->
+<div class="page active" id="page-dashboard">
+  <div class="cards">
+    <div class="card">
+      <div class="label">ノード数</div>
+      <div class="value">128</div>
+      <div class="sub">変数 96 ・ オブジェクト 24 ・ メソッド 8</div>
+    </div>
+    <div class="card good">
+      <div class="label">デバイス</div>
+      <div class="value">3<span style="font-size:15px;color:var(--text-dim)"> / 4</span></div>
+      <div class="sub"><span class="dot warn"></span> 1 台再接続中</div>
+    </div>
+    <div class="card good">
+      <div class="label">OPC UA サーバー</div>
+      <div class="value">起動</div>
+      <div class="sub">opc.tcp://localhost:4840/uaether <span class="copy" onclick="toast('ok','コピーしました','opc.tcp://localhost:4840/uaether')">⧉</span></div>
+    </div>
+    <div class="card">
+      <div class="label">アドレス空間 リビジョン</div>
+      <div class="value">42</div>
+      <div class="sub">最終適用: 12:34:56（田中）</div>
+    </div>
+  </div>
+
+  <div class="section-head">
+    <h2>ライブ値</h2><span class="count">96 件</span>
+    <div class="spacer"></div>
+    <div class="chips">
+      <span class="chip on">すべて</span>
+      <span class="chip">Good</span>
+      <span class="chip" style="color:var(--bad)">Bad のみ</span>
+    </div>
+    <input class="filter-input" placeholder="この表を検索">
+  </div>
+  <table>
+    <thead><tr>
+      <th>NodeId</th><th>表示名</th><th>型</th><th>値</th><th>トレンド（60s）</th><th>品質</th><th>時刻</th><th></th>
+    </tr></thead>
+    <tbody>
+      <tr>
+        <td class="num">ns=1;i=5001</td><td>モーター回転数</td><td>Double</td>
+        <td class="num">1482.6 <span style="color:var(--text-dim)">rpm</span></td>
+        <td><svg class="spark" width="90" height="24"><polyline fill="none" stroke="#34c97a" stroke-width="1.5" points="0,18 10,15 20,16 30,12 40,13 50,9 60,11 70,8 80,10 90,7"/></svg></td>
+        <td><span class="badge ok">Good</span></td><td class="num">12:41:03.214</td>
+        <td><button class="btn sm" onclick="toast('info','書き込みダイアログ','CurrentWrite のノードはインライン編集できます（スキーマ検証付き）')">書込</button></td>
+      </tr>
+      <tr>
+        <td class="num">ns=1;i=5002</td><td>モーター温度</td><td>Double</td>
+        <td class="num">62.4 <span style="color:var(--text-dim)">°C</span></td>
+        <td><svg class="spark" width="90" height="24"><polyline fill="none" stroke="#e8b93e" stroke-width="1.5" points="0,20 10,19 20,17 30,16 40,14 50,13 60,11 70,10 80,8 90,6"/></svg></td>
+        <td><span class="badge ok">Good</span></td><td class="num">12:41:03.214</td>
+        <td></td>
+      </tr>
+      <tr class="row-bad">
+        <td class="num">ns=1;i=5003</td><td>ポンプ流量</td><td>Double</td>
+        <td class="num">— <span style="color:var(--text-dim)">L/min</span></td>
+        <td><svg class="spark" width="90" height="24"><polyline fill="none" stroke="#f05a5a" stroke-width="1.5" points="0,12 22,12 24,20 45,20 47,14 90,14"/></svg></td>
+        <td><span class="badge bad">BadNoData</span></td><td class="num">12:40:58.001</td>
+        <td><button class="btn sm" onclick="toast('bad','デバイス確認','plc-modbus-001 の接続を確認してください')">原因</button></td>
+      </tr>
+      <tr>
+        <td class="num">ns=1;i=5004</td><td>バルブ開度</td><td>Double</td>
+        <td class="num">45.0 <span style="color:var(--text-dim)">%</span></td>
+        <td><svg class="spark" width="90" height="24"><polyline fill="none" stroke="#34c97a" stroke-width="1.5" points="0,12 20,12 22,6 45,6 47,12 90,12"/></svg></td>
+        <td><span class="badge ok">Good</span></td><td class="num">12:41:03.214</td>
+        <td><button class="btn sm">書込</button></td>
+      </tr>
+      <tr>
+        <td class="num">ns=1;i=5005</td><td>モーター状態</td><td>MotorStatus</td>
+        <td class="num" style="font-size:12px">{Rpm:1482, Temp:62.4} <a href="#" style="color:var(--accent)" onclick="toast('info','構造体展開','フィールド個別表示・個別購読に対応（DESIGN.md §4.4）');return false">展開 ▸</a></td>
+        <td></td>
+        <td><span class="badge ok">Good</span></td><td class="num">12:41:03.214</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="section-head" style="margin-top:28px">
+    <h2>メソッド</h2><span class="count">8 件</span>
+    <div class="spacer"></div>
+    <span style="font-size:11px;color:var(--text-dim)">RequiresConfirmation 付きは実行前に確認ダイアログ</span>
+  </div>
+  <div class="method-grid">
+    <div class="method-card">
+      <h3>モーター起動</h3>
+      <div class="nid">ns=1;i=6001 ・ plc-modbus-001</div>
+      <div class="foot">
+        <span class="last">最終: 12:30:11 成功</span>
+        <span class="confirm-flag">要確認</span>
+        <button class="btn primary sm" onclick="openModal('m-method')">実行</button>
+      </div>
+    </div>
+    <div class="method-card">
+      <h3>モーター停止</h3>
+      <div class="nid">ns=1;i=6002 ・ plc-modbus-001</div>
+      <div class="foot">
+        <span class="last">最終: 12:29:40 成功</span>
+        <button class="btn danger sm" onclick="openModal('m-method')">実行</button>
+      </div>
+    </div>
+    <div class="method-card">
+      <h3>エラーリセット</h3>
+      <div class="nid">ns=1;i=6003 ・ vrt-001</div>
+      <div class="foot">
+        <span class="last">最終: —</span>
+        <button class="btn sm" onclick="toast('ok','実行しました','StatusCode: Good（12ms）')">実行</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-head" style="margin-top:28px">
+    <h2>最近のイベント</h2>
+    <div class="spacer"></div>
+    <button class="btn sm" onclick="toast('info','監査ログ','全イベントの時系列ビュー（Issue #3 と連携）')">すべて表示</button>
+  </div>
+  <table>
+    <thead><tr><th>時刻</th><th>種別</th><th>対象</th><th>内容</th><th>実行者</th></tr></thead>
+    <tbody>
+      <tr><td class="num">12:40:58</td><td><span class="badge bad">device</span></td><td class="num">plc-modbus-002</td><td>接続切断（タイムアウト）→ 再接続試行 3/5</td><td>system</td></tr>
+      <tr><td class="num">12:34:56</td><td><span class="badge info">edit</span></td><td class="num">rev 42</td><td>アドレス空間適用（ノード +2、変換パイプライン +1）</td><td>tanaka</td></tr>
+      <tr><td class="num">12:30:11</td><td><span class="badge warn">method</span></td><td class="num">ns=1;i=6001</td><td>モーター起動（確認ダイアログ経由）</td><td>suzuki</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ Devices ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-devices">
+  <div class="as-toolbar">
+    <button class="btn primary" onclick="toast('info','デバイス追加','appsettings のドライバ設定を UI から作成（接続設定 UI → DESIGN.md §7）')">＋ デバイス追加</button>
+    <div class="spacer"></div>
+    <input class="filter-input" placeholder="デバイス検索">
+    <div class="chips"><span class="chip on">すべて</span><span class="chip">接続中</span><span class="chip">異常</span></div>
+  </div>
+
+  <div class="dev-grid">
+    <div class="dev-card">
+      <div class="head"><span class="dot ok"></span><b>plc-modbus-001</b><span class="badge info">Modbus TCP</span><div class="spacer"></div><span style="font-size:11px;color:var(--text-dim)">3 分前 更新</span></div>
+      <dl class="kv">
+        <dt>表示名</dt><dd style="font-family:inherit">第1ライン PLC</dd>
+        <dt>エンドポイント</dt><dd>192.168.1.10:502</dd>
+        <dt>状態</dt><dd style="color:var(--ok)">接続中（12:03:44〜）</dd>
+        <dt>ノード数</dt><dd>42（読 38 / 書 4）</dd>
+        <dt>ポーリング</dt><dd>500 ms ・ 失敗 0</dd>
+      </dl>
+      <div class="foot">
+        <button class="btn sm" onclick="toast('info','デバイス詳細','再接続履歴・エラーログ・最終応答時間を表示')">詳細</button>
+        <div class="spacer"></div>
+        <button class="btn danger sm" onclick="openModal('m-disconnect')">切断</button>
+      </div>
+    </div>
+
+    <div class="dev-card">
+      <div class="head"><span class="dot warn"></span><b>plc-modbus-002</b><span class="badge info">Modbus TCP</span><div class="spacer"></div><span style="font-size:11px;color:var(--text-dim)">5 秒前 更新</span></div>
+      <div class="err-line">⚠ 接続タイムアウト（12:40:58）→ 自動再接続 3/5 回目（次回 10s 後）</div>
+      <dl class="kv">
+        <dt>表示名</dt><dd style="font-family:inherit">第2ライン PLC</dd>
+        <dt>エンドポイント</dt><dd>192.168.1.11:502</dd>
+        <dt>状態</dt><dd style="color:var(--warn)">再接続中</dd>
+        <dt>ノード数</dt><dd>28（品質 Bad 28）</dd>
+        <dt>ポーリング</dt><dd>500 ms ・ 失敗 12</dd>
+      </dl>
+      <div class="foot">
+        <button class="btn sm" onclick="toast('info','デバイス詳細','エラーログと再接続履歴を表示')">詳細</button>
+        <div class="spacer"></div>
+        <button class="btn sm" onclick="toast('ok','再接続を開始しました','')">今すぐ再接続</button>
+      </div>
+    </div>
+
+    <div class="dev-card">
+      <div class="head"><span class="dot ok"></span><b>vrt-001</b><span class="badge info">Virtual</span><div class="spacer"></div><span style="font-size:11px;color:var(--text-dim)">1 秒前 更新</span></div>
+      <dl class="kv">
+        <dt>表示名</dt><dd style="font-family:inherit">デモ用仮想デバイス</dd>
+        <dt>エンドポイント</dt><dd>—</dd>
+        <dt>状態</dt><dd style="color:var(--ok)">接続中（起動時〜）</dd>
+        <dt>ノード数</dt><dd>8（読 6 / 書 2）</dd>
+        <dt>ポーリング</dt><dd>1000 ms ・ 失敗 0</dd>
+      </dl>
+      <div class="foot">
+        <button class="btn sm" onclick="toast('info','デバイス詳細','シミュレーションパラメータを表示')">詳細</button>
+        <div class="spacer"></div>
+        <button class="btn danger sm" onclick="openModal('m-disconnect')">切断</button>
+      </div>
+    </div>
+
+    <div class="dev-card" style="border-style:dashed;opacity:.75">
+      <div class="head"><span class="dot" style="background:var(--text-dim)"></span><b>opcua-client-001</b><span class="badge info">OPC UA Client</span></div>
+      <dl class="kv">
+        <dt>状態</dt><dd style="color:var(--text-dim)">設定済み・未接続</dd>
+        <dt>エンドポイント</dt><dd>192.168.1.20:4840</dd>
+      </dl>
+      <div class="foot">
+        <button class="btn sm" onclick="toast('info','接続設定','認証モード・セキュリティポリシーを編集')">設定</button>
+        <div class="spacer"></div>
+        <button class="btn primary sm" onclick="toast('ok','接続しました','opcua-client-001')">接続</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ AddressSpace ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-addressspace">
+  <div class="as-toolbar">
+    <button class="btn" onclick="toast('info','インポート','XML / CSV / Excel インポート（列マッピング UI）')">インポート</button>
+    <button class="btn" onclick="toast('info','エクスポート','現在のアドレス空間を XML でダウンロード')">エクスポート</button>
+    <button class="btn" onclick="toast('ok','検証しました','エラー 1 件・警告 2 件（下部タブへ）')">検証</button>
+    <button class="btn primary" onclick="openModal('m-apply')">適用</button>
+    <div style="width:1px;height:20px;background:var(--border)"></div>
+    <button class="btn" onclick="toast('info','Undo','Ctrl+Z に対応。rev 42 → 41')">Undo</button>
+    <button class="btn" disabled>Redo</button>
+    <div class="spacer"></div>
+    <span style="font-size:11px;color:var(--text-dim)">rev <b style="font-family:var(--mono)">42</b> ・ 未保存の変更 <b id="unsaved" style="color:var(--warn)">3</b></span>
+  </div>
+
+  <div class="as-layout">
+    <!-- Tree -->
+    <div class="tree-panel">
+      <div class="panel-head">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M3 12h18M3 17h12"/></svg>
+        ノードツリー
+        <div class="spacer" style="flex:1"></div>
+        <span style="font-weight:400;font-size:11px">右クリックでメニュー</span>
+      </div>
+      <div style="padding:8px 10px"><input class="filter-input" style="width:100%" placeholder="ツリー内検索"></div>
+      <div class="tree">
+        <div class="tree-node"><span class="tw">▾</span>📁<span class="nm">Line01</span><span class="cls">Object</span></div>
+        <div class="tree-children">
+          <div class="tree-node"><span class="tw">▾</span>📁<span class="nm">Motor</span><span class="cls">Object</span></div>
+          <div class="tree-children">
+            <div class="tree-node" onclick="selNode('rpm', this)"><span class="tw"></span><span class="dot ok"></span><span class="nm">RPM</span><span class="cls">Var</span></div>
+            <div class="tree-node sel" onclick="selNode('temp', this)"><span class="tw"></span><span class="dot ok"></span><span class="nm">Temp</span><span class="cls">Var</span></div>
+            <div class="tree-node" onclick="selNode('status', this)"><span class="tw"></span><span class="dot ok"></span><span class="nm">Status</span><span class="cls">MotorStatus</span></div>
+            <div class="tree-node" onclick="selNode('start', this)"><span class="tw"></span>⚡<span class="nm">Start</span><span class="cls">Method</span></div>
+          </div>
+          <div class="tree-node"><span class="tw">▾</span>📁<span class="nm">Pump</span><span class="cls">Object</span></div>
+          <div class="tree-children">
+            <div class="tree-node" onclick="selNode('flow', this)"><span class="tw"></span><span class="dot bad"></span><span class="nm">Flow</span><span class="cls">Var</span></div>
+          </div>
+          <div class="tree-node"><span class="tw">▸</span>📁<span class="nm">Valve</span><span class="cls">Object</span></div>
+        </div>
+        <div class="tree-node"><span class="tw">▸</span>📁<span class="nm">Types</span><span class="cls">Object</span></div>
+        <div style="padding:10px 8px"><button class="btn sm" onclick="toast('info','ノード追加','任意のノードの子として作成。右クリックメニューからも作成・複製できます')">＋ ノード作成</button></div>
+      </div>
+    </div>
+
+    <!-- Detail -->
+    <div class="detail-panel">
+      <div class="panel-head">
+        ノード詳細 — <b id="d-title" style="font-family:var(--mono);color:var(--text)">ns=1;i=5002（Temp）</b>
+        <div class="spacer" style="flex:1"></div>
+        <button class="btn sm" onclick="openModal('m-delete')">削除</button>
+        <button class="btn sm" onclick="toast('info','複製','BrowseName は自動連番（Temp_1）')">複製</button>
+      </div>
+      <div class="body">
+        <div class="detail-grid">
+          <div class="field"><label>BrowseName</label><input id="f-browse" value="Temp"></div>
+          <div class="field"><label>DisplayName</label><input id="f-display" value="モーター温度"></div>
+          <div class="field"><label>NodeClass</label><select id="f-class"><option>Variable</option><option>Object</option><option>Method</option></select></div>
+          <div class="field"><label>DataType</label><select id="f-dtype"><option value="—">—</option><option>Double</option><option>Int32</option><option>Boolean</option><option>String</option><option value="MotorStatus">MotorStatus（カスタム構造体）</option></select></div>
+          <div class="field"><label>AccessLevel</label><input id="f-access" value="CurrentRead" readonly></div>
+          <div class="field"><label>ValueRank</label><select id="f-rank"><option>Scalar（-1）</option><option>1 次元配列</option></select></div>
+        </div>
+
+        <div class="group-box">
+          <h4>── ドライバ割当 ── <span id="b-state" class="badge ok" style="float:right;font-weight:400">割当済み</span></h4>
+          <div class="detail-grid">
+            <div class="field"><label>Device</label><select id="b-device">
+              <option value="">（割当なし）</option>
+              <option>plc-modbus-001</option>
+              <option>plc-modbus-002</option>
+              <option>vrt-001</option>
+            </select></div>
+            <div class="field" id="g-reg"><label>RegType</label><select id="b-reg"><option>Holding</option><option>Coil</option><option>Input</option></select></div>
+            <div class="field"><label id="l-addr">Address</label><input id="b-addr" value="40002"></div>
+            <div class="field" id="g-src"><label>SrcType</label><select id="b-src"><option>Int16</option><option>UInt32</option><option>Float32</option><option>Boolean</option><option>Decode=MotorStatus</option></select></div>
+            <div class="field"><label id="l-scale">Scale</label><input id="b-scale" value="0.1"></div>
+            <div class="field" id="g-unit"><label>単位</label><input id="b-unit" value="°C"></div>
+            <div class="field" id="g-range"><label>レンジ</label><input id="b-range" value="0〜120"></div>
+          </div>
+          <div style="font-size:11px;color:var(--text-dim);margin-bottom:10px">
+            割当変更は <b>rev +1（Undo 可）</b>。適用前に検証（DeviceId 存在・アドレス妥当性・型整合）を実行
+          </div>
+          <div class="btn-group">
+            <button class="btn primary sm" onclick="saveBinding()">割当を更新</button>
+            <button class="btn danger sm" id="b-remove" onclick="removeBinding()">割当を解除</button>
+          </div>
+        </div>
+
+        <div class="group-box">
+          <h4>── 変換パイプライン（ドラッグで並び替え）──</h4>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px">
+            <span class="badge info">Scale ×0.1</span>→
+            <span class="badge info">Round 1桁</span>→
+            <span class="badge info">Clamp 0〜120</span>
+            <button class="btn sm" onclick="toast('info','変換エディタ','段の追加・削除・並び替え。ライブプレビュー付き（Issue #7）')">編集</button>
+          </div>
+          <div style="margin-top:10px;font-family:var(--mono);font-size:11px;color:var(--text-dim)" id="t-calc">
+            624 → Scale → 62.4 → Round → 62.4 → Clamp → <span style="color:var(--ok)">62.4</span>
+          </div>
+        </div>
+
+        <div class="group-box">
+          <h4>── ライブプレビュー ──</h4>
+          <div class="live-preview">
+            <span class="big" id="pv-value">62.4</span><span class="unit" id="pv-unit">°C</span>
+            <span class="badge ok" id="pv-badge">Good</span>
+            <span style="font-size:11px;color:var(--text-dim)" id="pv-time">12:41:03.214</span>
+            <svg class="spark" width="160" height="30"><polyline fill="none" stroke="#e8b93e" stroke-width="1.5" points="0,26 16,25 32,23 48,22 64,19 80,17 96,15 112,12 128,10 144,8 160,6"/></svg>
+            <span style="font-size:11px;color:var(--text-dim)">直近 60 秒</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom tabs -->
+  <div class="bottom-tabs">
+    <div class="tab-bar">
+      <div class="tab on" onclick="tab(this,'t-xml')">XML ソース</div>
+      <div class="tab" onclick="tab(this,'t-diff')">差分（3）</div>
+      <div class="tab" onclick="tab(this,'t-diag')">エラー / 警告<span class="n">1</span></div>
+      <div class="tab" onclick="tab(this,'t-audit')">監査ログ</div>
+    </div>
+    <div class="tab-body xml-src" id="t-xml"><pre id="xml-content"></pre></div>
+    <div class="tab-body" id="t-diff" style="display:none"><pre><span style="color:var(--text-dim)">rev 41 → 42（適用前プレビュー）</span>
+<span class="diff-del">-  &lt;VariableNode BrowseName="Flow" DataType="Double"&gt;</span>
+<span class="diff-del">-    &lt;uaether:DriverMapping Device="plc-modbus-002" Address="HR40010" /&gt;</span>
+<span class="diff-del">-  &lt;/VariableNode&gt;</span>
+<span class="diff-add">+  &lt;VariableNode BrowseName="Flow" DataType="Double"&gt;</span>
+<span class="diff-add">+    &lt;uaether:DriverMapping Device="plc-modbus-001" Address="HR40010" /&gt;</span>
+<span class="diff-add">+    &lt;uaether:Transform&gt;Scale 0.01&lt;/uaether:Transform&gt;</span>
+<span class="diff-add">+  &lt;/VariableNode&gt;</span>
+<span style="color:var(--text-dim)">影響ノード: 1 ・ 変換段: +1 ・ 削除: 0</span></pre></div>
+    <div class="tab-body" id="t-diag" style="display:none">
+      <div class="diag-line err">ERROR UA0012 [<a href="#" onclick="return false">XML 6 行目</a>] 不明な DeviceId "plc-modbus-009" — <a href="#" onclick="return false">デバイス設定へ</a></div>
+      <div class="diag-line warn">WARN UA0101 [<a href="#" onclick="return false">XML 5 行目</a>] BrowseName "Temp" に単位未設定（EngineeringUnits 推奨）</div>
+      <div class="diag-line warn">WARN UA0203 [<a href="#" onclick="return false">XML 7 行目</a>] Clamp 下限 &gt; Scale 後の想定レンジ（誤設定の疑い）</div>
+    </div>
+    <div class="tab-body" id="t-audit" style="display:none"><pre><span style="color:var(--text-dim)">rev 42  12:34:56  tanaka   ApplyEdit（+2 ノード）
+rev 41  12:22:10  tanaka   Undo（rev 40 へ）
+rev 40  12:20:03  suzuki   ImportXml（factory-basic.xml）
+rev 39  11:58:41  system   Startup</span></pre></div>
+  </div>
+</div>
+
+</main>
+
+<!-- ============ Modals ============ -->
+<div class="overlay" id="m-method">
+  <div class="modal">
+    <div class="m-head">⚠ メソッド実行の確認</div>
+    <div class="m-body">
+      メソッド <b>モーター起動（ns=1;i=6001）</b> を実行しますか？
+      <div class="impact">
+        対象デバイス: <b>plc-modbus-001</b>（第1ライン PLC）<br>
+        影響: 第1ラインのモーターが<b>起動</b>します。RequiresConfirmation="true"
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-method')">キャンセル</button>
+      <button class="btn primary" onclick="closeModal('m-method');toast('ok','実行しました','モーター起動 — StatusCode: Good（23ms）')">実行</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-disconnect">
+  <div class="modal">
+    <div class="m-head">⚠ デバイス切断の確認</div>
+    <div class="m-body">
+      <b>plc-modbus-001</b> を切断しますか？
+      <div class="impact">
+        このデバイスに割当済みのノード <b>42 件</b> の読み取りが停止し、品質が <span class="badge bad">Bad</span> になります。<br>
+        <span style="font-size:11px">（DESIGN.md §10: 画面表示中の古い値を根拠に操作しない）</span>
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-disconnect')">キャンセル</button>
+      <button class="btn danger" onclick="closeModal('m-disconnect');toast('bad','切断しました','plc-modbus-001 — 割当ノード 42 件の品質が Bad になりました')">切断する</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-delete">
+  <div class="modal">
+    <div class="m-head">⚠ ノード削除の確認</div>
+    <div class="m-body">
+      <b>Temp（ns=1;i=5002）</b> を削除しますか？
+      <div class="impact">
+        子ノード <b>0 件</b>。<input type="checkbox" style="accent-color:var(--accent)"> 子を cascade 削除<br>
+        削除後: rev 43 ・ Undo 可能
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-delete')">キャンセル</button>
+      <button class="btn danger" onclick="closeModal('m-delete');toast('bad','削除しました','Temp — rev 43（Undo 可能）')">削除する</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-apply">
+  <div class="modal">
+    <div class="m-head">アドレス空間の適用</div>
+    <div class="m-body">
+      未保存の変更 <b>3 件</b> を適用します（rev 42 → 43）。
+      <div class="impact">
+        検証結果: <span class="badge bad">ERROR 1</span> <span class="badge warn">WARN 2</span><br>
+        <b style="color:var(--bad)">ERROR が存在するため適用できません。</b>下部「エラー / 警告」タブの該当行へジャンプできます。
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-apply')">閉じる</button>
+      <button class="btn primary" disabled>適用</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ AI Assistant ============ -->
+<button class="ai-fab" onclick="toggleAi()" title="AI アシスタント">✦</button>
+<div class="ai-panel" id="ai-panel">
+  <div class="ai-head">
+    ✦ AI アシスタント <span class="ai-model">Local: phi-4-mini (Ollama)</span>
+    <div class="spacer"></div>
+    <button class="btn sm" onclick="toggleAi()">✕</button>
+  </div>
+  <div class="ai-msgs" id="ai-msgs">
+    <div class="ai-msg bot">こんにちは。uaether 操作アシスタントです。ノード状態の説明、設定方法、エラー原因の調査などをお手伝いします。<b>提案の実行は通常の確認フロー（権限チェック＋確認ダイアログ）を経ます。</b>
+      <span class="src">参照: DESIGN.md / 運用ナレッジベース</span></div>
+    <div class="ai-msg user">ポンプ流量（Flow）の品質が Bad なのはなぜ？</div>
+    <div class="ai-msg bot">Flow（ns=1;i=5003）は <b>plc-modbus-002</b> に割当済みですが、このデバイスは 12:40:58 に接続タイムアウトし、自動再接続 3/5 回目です。<br><br>考えられる原因:<br>1. PLC（192.168.1.11:502）のネットワーク不通<br>2. PLC 側の Modbus スレーブ停止<br><br>対処: デバイス画面で「今すぐ再接続」、または一時的に plc-modbus-001 へ割当変更（要確認）
+      <span class="src">参照: デバイス状態 API / 監査ログ 12:40:58</span>
+      <button class="btn sm" onclick="document.querySelector('[data-page=devices]').click(); toggleAi()">デバイス画面へ</button></div>
+    <div class="ai-msg user">Modbus の温度タグを追加したい</div>
+    <div class="ai-msg bot">Motor の子として以下を追加してください（適用前に検証が実行されます）。
+      <pre class="xml">&lt;VariableNode BrowseName="Temp2" DisplayName="温度2" DataType="Double"&gt;
+  &lt;uaether:DriverMapping DeviceId="plc-modbus-001" RegisterType="Holding"
+    Address="40003" DataType="Int16" Scale="0.1" Unit="°C" /&gt;
+&lt;/VariableNode&gt;</pre>
+      <button class="btn sm primary" onclick="toast('info','エディタに挿入しました','検証 → 適用フローへ（AI による直接適用は不可）')">エディタに挿入</button>
+      <span class="src">参照: schemas/uaether-sugar.xsd / factory-basic.xml</span></div>
+  </div>
+  <div class="ai-input">
+    <input id="ai-q" placeholder="質問する（例: Scale と Offset の違いは？）" onkeydown="if(event.key==='Enter')aiAsk()">
+    <button class="btn primary" onclick="aiAsk()">送信</button>
+  </div>
+  <div class="ai-note">⚠ AI は提案のみ。書込・適用・メソッド実行は権限付きユーザーの確認操作が必要（→ UIUX.md AI5）</div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+  const titles = { dashboard: 'ダッシュボード', devices: 'デバイス', addressspace: 'アドレス空間' };
+  function show(page, el) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById('page-' + page).classList.add('active');
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    el.classList.add('active');
+    document.getElementById('page-title').textContent = titles[page];
+    history.replaceState(null, '', '/' + (page === 'dashboard' ? '' : page));
+  }
+  function sel(el) {
+    document.querySelectorAll('.tree-node').forEach(n => n.classList.remove('sel'));
+    el.classList.add('sel');
+  }
+  function tab(el, id) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('on'));
+    el.classList.add('on');
+    ['t-xml','t-diff','t-diag','t-audit'].forEach(t =>
+      document.getElementById(t).style.display = (t === id ? 'block' : 'none'));
+  }
+  function openModal(id) { document.getElementById(id).classList.add('open'); }
+  function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+  document.querySelectorAll('.overlay').forEach(o =>
+    o.addEventListener('click', e => { if (e.target === o) o.classList.remove('open'); }));
+  function toast(kind, title, msg) {
+    const t = document.createElement('div');
+    t.className = 'toast ' + kind;
+    t.innerHTML = '<b>' + title + '</b><span>' + msg + '</span>';
+    document.getElementById('toasts').appendChild(t);
+    setTimeout(() => t.remove(), 4200);
+  }
+
+  // ===== AddressSpace: ノードモデルとドライバ割当操作（→ docs/UIUX.md A1）=====
+  const NODES = {
+    rpm: { nid: 'ns=1;i=5001', browse: 'RPM', display: 'モーター回転数', cls: 'Variable', dtype: 'Double', access: 'CurrentRead',
+      binding: { dev: 'plc-modbus-001', reg: 'Holding', addr: '40001', src: 'Int16', scale: '0.1', unit: 'rpm', range: '0〜5000' },
+      pv: { v: '1482.6', q: 'ok', t: '12:41:03.214', calc: '14826 → Scale → 1482.6' } },
+    temp: { nid: 'ns=1;i=5002', browse: 'Temp', display: 'モーター温度', cls: 'Variable', dtype: 'Double', access: 'CurrentRead',
+      binding: { dev: 'plc-modbus-001', reg: 'Holding', addr: '40002', src: 'Int16', scale: '0.1', unit: '°C', range: '0〜120' },
+      transform: 'Scale 0.1',
+      pv: { v: '62.4', q: 'ok', t: '12:41:03.214', calc: '624 → Scale → 62.4 → Round → 62.4 → Clamp → 62.4' } },
+    status: { nid: 'ns=1;i=5005', browse: 'Status', display: 'モーター状態', cls: 'Variable', dtype: 'MotorStatus', access: 'CurrentRead',
+      binding: { dev: 'plc-modbus-001', reg: 'Holding', addr: '40010', src: 'Decode=MotorStatus', scale: '1.0', unit: '—', range: '—' },
+      pv: { v: '{Rpm:1482, Temp:62.4}', q: 'ok', t: '12:41:03.214', calc: 'raw 16B → Decode(MotorStatus)' } },
+    start: { nid: 'ns=1;i=6001', browse: 'Start', display: 'モーター起動', cls: 'Method', dtype: '—', access: 'Executable',
+      binding: { dev: 'plc-modbus-001', reg: 'Coil', addr: '10', src: '—', scale: 'true', unit: '—', range: '—' },
+      pv: null },
+    flow: { nid: 'ns=1;i=5003', browse: 'Flow', display: 'ポンプ流量', cls: 'Variable', dtype: 'Double', access: 'CurrentRead',
+      binding: { dev: 'plc-modbus-002', reg: 'Holding', addr: '40010', src: 'Int16', scale: '0.01', unit: 'L/min', range: '0〜500' },
+      pv: { v: '—', q: 'bad', t: '12:40:58.001', calc: '—（デバイス切断中）' } },
+  };
+  let curNode = 'temp';
+  let unsaved = 3;
+
+  function selNode(key, el) {
+    document.querySelectorAll('.tree-node').forEach(n => n.classList.remove('sel'));
+    el.classList.add('sel');
+    curNode = key;
+    renderDetail();
+  }
+
+  function renderDetail() {
+    const n = NODES[curNode];
+    const b = n.binding;
+    document.getElementById('d-title').textContent = n.nid + '（' + n.browse + '）';
+    document.getElementById('f-browse').value = n.browse;
+    document.getElementById('f-display').value = n.display;
+    document.getElementById('f-class').value = n.cls;
+    document.getElementById('f-dtype').value = n.dtype;
+    document.getElementById('f-access').value = n.access;
+    document.getElementById('b-device').value = b ? b.dev : '';
+    document.getElementById('b-reg').value = b ? b.reg : 'Holding';
+    document.getElementById('b-addr').value = b ? b.addr : '';
+    document.getElementById('b-src').value = b ? b.src : 'Int16';
+    document.getElementById('b-scale').value = b ? b.scale : '1.0';
+    document.getElementById('b-unit').value = b ? b.unit : '';
+    document.getElementById('b-range').value = b ? b.range : '';
+    const isMethod = n.cls === 'Method';
+    document.getElementById('l-addr').textContent = isMethod ? 'WriteTarget' : 'Address';
+    document.getElementById('l-scale').textContent = isMethod ? 'WriteValue' : 'Scale';
+    ['g-src', 'g-unit', 'g-range'].forEach(id => { document.getElementById(id).style.display = isMethod ? 'none' : ''; });
+    const st = document.getElementById('b-state');
+    st.textContent = b ? '割当済み' : '未割当';
+    st.className = 'badge ' + (b ? 'ok' : 'warn');
+    document.getElementById('b-remove').disabled = !b;
+    const pv = n.pv;
+    document.getElementById('pv-value').textContent = pv ? pv.v : '—';
+    document.getElementById('pv-unit').textContent = (pv && b) ? b.unit : '';
+    const badge = document.getElementById('pv-badge');
+    badge.textContent = pv ? (pv.q === 'ok' ? 'Good' : 'BadNoData') : 'Method';
+    badge.className = 'badge ' + (pv ? (pv.q === 'ok' ? 'ok' : 'bad') : 'info');
+    document.getElementById('pv-time').textContent = pv ? pv.t : '—';
+    document.getElementById('t-calc').innerHTML = pv ? pv.calc
+      : 'メソッドのためライブ値なし（WriteTarget → ' + (b ? b.addr : '未割当') + '）';
+    renderXml();
+  }
+
+  function saveBinding() {
+    const n = NODES[curNode];
+    const dev = document.getElementById('b-device').value;
+    if (!dev) { toast('bad', '割当できません', 'Device を選択してください（未定義 DeviceId は検証エラー UA0012）'); return; }
+    if (!document.getElementById('b-addr').value) { toast('bad', '割当できません', 'Address（Method は WriteTarget）が空です'); return; }
+    n.binding = {
+      dev: dev,
+      reg: document.getElementById('b-reg').value,
+      addr: document.getElementById('b-addr').value,
+      src: document.getElementById('b-src').value,
+      scale: document.getElementById('b-scale').value,
+      unit: document.getElementById('b-unit').value,
+      range: document.getElementById('b-range').value,
+    };
+    unsaved++;
+    document.getElementById('unsaved').textContent = unsaved;
+    renderDetail();
+    toast('ok', '割当を更新しました', n.browse + ' → ' + dev + ' ' + n.binding.addr + '（rev +1・Undo 可・下部「差分」で確認）');
+  }
+
+  function removeBinding() {
+    const n = NODES[curNode];
+    n.binding = null;
+    unsaved++;
+    document.getElementById('unsaved').textContent = unsaved;
+    renderDetail();
+    toast('bad', '割当を解除しました', n.browse + ' — ライブ値の取得が停止し、品質は Bad になります');
+  }
+
+  function mappingXml(n, ind) {
+    const b = n.binding;
+    if (!b) return '';
+    if (n.cls === 'Method')
+      return ind + '<uaether:DriverMapping DeviceId="' + b.dev + '" WriteTarget="' + b.addr + '" WriteValue="' + b.scale + '" />';
+    return ind + '<uaether:DriverMapping DeviceId="' + b.dev + '" RegisterType="' + b.reg + '" Address="' + b.addr + '" DataType="' + b.src + '" Scale="' + b.scale + '" Unit="' + b.unit + '" />';
+  }
+
+  function renderXml() {
+    const L = ['<!-- uaether 糖衣 XML（Monaco エディタ：行番号・構文強調・エラー位置ジャンプ） -->',
+      '<uaether:AddressSpace NamespaceUri="urn:uaether:demo">',
+      '  <ObjectNode BrowseName="Line01">',
+      '    <ObjectNode BrowseName="Motor">'];
+    for (const k of ['rpm', 'temp', 'status', 'start']) {
+      const n = NODES[k];
+      const tag = n.cls === 'Method' ? 'MethodNode' : 'VariableNode';
+      const attrs = n.cls === 'Method'
+        ? 'BrowseName="' + n.browse + '" DisplayName="' + n.display + '"'
+        : 'BrowseName="' + n.browse + '" DisplayName="' + n.display + '" DataType="' + n.dtype + '"';
+      L.push('      <' + tag + ' ' + attrs + '>');
+      const m = mappingXml(n, '        ');
+      if (m) L.push(m);
+      if (n.transform) L.push('        <uaether:Transform>' + n.transform + '</uaether:Transform>');
+      L.push('      </' + tag + '>');
+    }
+    L.push('    </ObjectNode>');
+    L.push('    <ObjectNode BrowseName="Pump">');
+    const f = NODES.flow;
+    L.push('      <VariableNode BrowseName="' + f.browse + '" DisplayName="' + f.display + '" DataType="' + f.dtype + '">');
+    const fm = mappingXml(f, '        ');
+    if (fm) L.push(fm);
+    L.push('      </VariableNode>');
+    L.push('    </ObjectNode>');
+    L.push('  </ObjectNode>');
+    L.push('</uaether:AddressSpace>');
+    document.getElementById('xml-content').innerHTML = L.map((line, i) =>
+      '<span class="ln">' + (i + 1) + '</span>' + line
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/([A-Za-z:]+)="([^"]*)"/g, '<span class="attr">$1</span>=<span class="val">"$2"</span>')
+        .replace(/(&lt;\/?)([A-Za-z:]+)/g, '$1<span class="tag">$2</span>')
+        .replace(/^(&lt;!--.*--&gt;)$/, '<span class="cmt">$1</span>')
+    ).join('\n');
+  }
+  renderDetail();
+
+  // ===== AI アシスタント（→ docs/UIUX.md §8）=====
+  function toggleAi() { document.getElementById('ai-panel').classList.toggle('open'); }
+  function aiAsk() {
+    const el = document.getElementById('ai-q');
+    const q = el.value.trim();
+    if (!q) return;
+    const msgs = document.getElementById('ai-msgs');
+    msgs.insertAdjacentHTML('beforeend', '<div class="ai-msg user">' + q.replace(/</g, '&lt;') + '</div>');
+    el.value = '';
+    msgs.scrollTop = msgs.scrollHeight;
+    setTimeout(() => {
+      let a;
+      if (/bad|品質|切断|つながら|エラー/.test(q)) {
+        a = '関連しそうな異常: plc-modbus-002 のタイムアウト（12:40:58、再接続 3/5）。デバイス画面の詳細にエラーログと再接続履歴があります。一時的な回避策として Flow を plc-modbus-001 へ割当変更できます（割当変更は確認ダイアログ経由）。<span class="src">参照: デバイス状態 API / 監査ログ</span>';
+      } else if (/追加|設定|タグ|割当|xml|変換|scale|offset/.test(q)) {
+        a = '設定例を生成しました。エディタに挿入して検証 → 適用してください。<pre class="xml">&lt;uaether:DriverMapping DeviceId="plc-modbus-001" Address="40004" DataType="Int16" Scale="0.1" Offset="0" /&gt;</pre><button class="btn sm primary" onclick="toast(\'info\',\'エディタに挿入しました\',\'検証 → 適用フローへ（AI による直接適用は不可）\')">エディタに挿入</button><span class="src">参照: schemas/uaether-sugar.xsd</span>';
+      } else {
+        a = 'ナレッジベース（DESIGN.md / 運用手順書 / XSD）から回答します。例えば「4 目承認の設定方法」「BadNoData の対処」「変換パイプラインの順序」など。<span class="src">RAG: 社内ドキュメント + 現在のゲートウェイ状態（SecretRef 値はプロンプトに含めない）</span>';
+      }
+      msgs.insertAdjacentHTML('beforeend', '<div class="ai-msg bot">' + a + '</div>');
+      msgs.scrollTop = msgs.scrollHeight;
+    }, 600);
+  }
+
+  // 初期表示時にトースト 1 件（通知システムのイメージ）
+  setTimeout(() => toast('bad', 'デバイス異常', 'plc-modbus-002: 接続タイムアウト → 自動再接続中（3/5）'), 900);
+</script>
+</body>
+</html>

@@ -44,7 +44,7 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 
 ## 次に取り組む順
 
-残課題は GitHub Issues（n-arc-studio/uaether #1〜#40）に起票済み。
+残課題は GitHub Issues（n-arc-studio/uaether #1〜#92）に起票済み。
 ラベルは領域別（`uaether:ua-server` / `web-ui` / `grpc` / `test` / `config` / `docs` / `security`）
 と優先度（`priority:high` / `medium` / `low`）。
 
@@ -86,6 +86,19 @@ DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 
 | 横断 | D6 appsettings スキーマ / C XSD 検証 / D7 統合テスト | #12, #13, #14（✅ 完了） |
 | 横断 | Core.Tests 警告解消 / B 設計判断反映 | #15, #17（✅ 完了） |
 
+#### Web UI（React SPA）移行 Issue（UIUX.md 監査、2026-12-24）
+
+`docs/UIUX.md` の全要求を Phase A〜E の実装タスク粒度で #53〜#92 に追加起票。
+設計根拠は DESIGN.md §12.3（Web 管理コンソール）/ §9.8（Web UI 認証）/ §12.8（AI アシスタント）。
+
+| Phase | 内容 | Issue |
+| --- | --- | --- |
+| A — 基盤 | SPA 基盤 / REST+SignalR / 認証 / 初期管理者 | #53〜#56 |
+| B — 安全・即効 | ステータスカード / ライブ値表 / 書込 / メソッド確認 / デバイス / 適用フロー | #57〜#63 |
+| C — 編集体験 | ノード詳細 / ドライバ割当 / ツリー操作 / Monaco / 監査ビュー / 検索 | #64〜#69 |
+| D — 機能拡張 | 引数・単位・トレンド / 型・Operation・CSV / ユーザー管理・4 目 / 運用診断系（O）/ ノースバウンド（N）/ スクリプト（S） | #70〜#90 |
+| E — AI 支援 | AI MVP（ガードレール）/ RAG・診断・設定生成 | #91〜#92 |
+
 ### 当面の着手順（Phase 1 完了が最優先）
 
 1. **#20** Subscription / MonitoredItem（Phase 1 完了条件に直結）→ ✅ 完了
@@ -97,3 +110,6 @@ DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 
 
 → **Phase 1 の出口条件を達成**（#6 / #14 クローズ）。Phase 1 後片付け（#5 / #12 / #13 / #15 / #17）も完了（2026-12-24）。
 次は Phase 2（#34 Godot PoC ゲート）または横断残課題（#6 Web UI / #3 監査ログ / #16 TLS）。
+
+**Web UI（React SPA）移行トラック**（2026-12-24 起票 #53〜#92、要求一覧 `docs/UIUX.md`）:
+Phase A の #54（REST/SignalR）→ #55 / #56（認証）が移行の前提。なお #57〜#63（安全・即効）は現行 Blazor でも先行実装可能。
