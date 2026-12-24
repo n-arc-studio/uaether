@@ -7,6 +7,7 @@ using Opc.Ua.Configuration;
 using Uaether.AddressSpace;
 using Uaether.Audit;
 using Uaether.Drivers.Abstractions;
+using Uaether.Security;
 
 namespace Uaether.Server.Tests;
 
@@ -28,7 +29,8 @@ internal sealed class UaServerTestHost : IAsyncDisposable
         int? maxNotificationQueueSize = null,
         bool useSecurity = false,
         IAuditLogService? auditLog = null,
-        IResourceGuard? resourceGuard = null)
+        IResourceGuard? resourceGuard = null,
+        IAuthorizationService? authorization = null)
     {
         UseSecurity = useSecurity;
         Port = FreePort();
@@ -60,7 +62,8 @@ internal sealed class UaServerTestHost : IAsyncDisposable
             options.DefaultSamplingInterval,
             NullLogger.Instance,
             auditLog,
-            resourceGuard);
+            resourceGuard,
+            authorization);
         _serverHost = new UaetherServerHost(options, nodeManagerFactory, NullLogger.Instance, auditLog);
     }
 

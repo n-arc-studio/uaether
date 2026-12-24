@@ -6,6 +6,7 @@
     <ProjectReference Include="..\Uaether.Transforms\Uaether.Transforms.csproj" />
     <ProjectReference Include="..\Uaether.Drivers.Abstractions\Uaether.Drivers.Abstractions.csproj" />
     <ProjectReference Include="..\Uaether.Scripting\Uaether.Scripting.csproj" />
+    <ProjectReference Include="..\Uaether.Security\Uaether.Security.csproj" />
   </ItemGroup>
 
   <ItemGroup>

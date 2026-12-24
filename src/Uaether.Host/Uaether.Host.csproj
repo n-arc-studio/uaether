@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Uaether.Server\Uaether.Server.csproj" />
+    <ProjectReference Include="..\Uaether.Security\Uaether.Security.csproj" />
     <ProjectReference Include="..\Uaether.Drivers.Modbus\Uaether.Drivers.Modbus.csproj" />
     <ProjectReference Include="..\Uaether.Drivers.Virtual\Uaether.Drivers.Virtual.csproj" />
   </ItemGroup>

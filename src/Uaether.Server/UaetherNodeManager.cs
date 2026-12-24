@@ -8,8 +8,10 @@ using Uaether.AddressSpace;
 using Uaether.Audit;
 using Uaether.Core;
 using Uaether.Drivers.Abstractions;
+using Uaether.Security;
 using Uaether.Transforms;
 using UaNodeId = Opc.Ua.NodeId;
+using UaPermissionType = Uaether.Security.PermissionType;
 using UaStatusCode = Opc.Ua.StatusCode;
 using UaDataValue = Opc.Ua.DataValue;
 
@@ -40,6 +42,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     private readonly TimeSpan _samplingInterval;
     private readonly IAuditLogService? _auditLog;
     private readonly IResourceGuard? _resourceGuard;
+    private readonly IAuthorizationService? _authorization;
     private readonly IServerInternal _server;
     private readonly ConcurrentDictionary<UaNodeId, VariableBinding> _bindings = [];
 
@@ -52,6 +55,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     /// <param name="logger">ロガー。</param>
     /// <param name="auditLog">監査ログサービス。null の場合 DB 記録は行わない（→ Issue #3）。</param>
     /// <param name="resourceGuard">リソース保護。null の場合 Backpressure を行わない（→ Issue #28）。</param>
+    /// <param name="authorization">認可サービス。null の場合 権限チェックを行わない（→ Issue #32）。</param>
     public UaetherNodeManager(
         IServerInternal server,
         ApplicationConfiguration configuration,
@@ -60,7 +64,8 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         TimeSpan samplingInterval,
         ILogger logger,
         IAuditLogService? auditLog = null,
-        IResourceGuard? resourceGuard = null)
+        IResourceGuard? resourceGuard = null,
+        IAuthorizationService? authorization = null)
         : base(server, configuration, GetNamespaceUris(model))
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -74,6 +79,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         _logger = logger;
         _auditLog = auditLog;
         _resourceGuard = resourceGuard;
+        _authorization = authorization;
         _server = server;
     }
 
@@ -979,6 +985,13 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         NodeState node,
         ref object value)
     {
+        // 権限チェック（→ Issue #32 / §9.2）: Write 権限のないユーザーの書き込みを拒否する。
+        // ゲートウェイ側で再検証する（多層防御、→ §5.6.3）。
+        if (_authorization is not null && !_authorization.HasPermission(ResolveUserId(context), UaPermissionType.Write))
+        {
+            return StatusCodes.BadUserAccessDenied;
+        }
+
         var oldValue = node.Handle is VariableBinding oldBinding ? oldBinding.Variable.Value : null;
         var result = WriteValueCore(context, node, ref value);
 
@@ -1139,9 +1152,33 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         MethodState method,
         CallMethodResult result)
     {
+        // 権限チェック（→ Issue #32 / §9.2）: Call 権限のないユーザーのメソッド呼び出しを拒否する。
+        if (_authorization is not null && !_authorization.HasPermission(ResolveUserId(context), UaPermissionType.Call))
+        {
+            var denied = (ServiceResult)StatusCodes.BadUserAccessDenied;
+            result.StatusCode = StatusCodes.BadUserAccessDenied;
+            ReportMethodAudit(context, methodToCall, method, denied);
+            return denied;
+        }
+
         var serviceResult = CallCore(context, methodToCall, method, result);
         ReportMethodAudit(context, methodToCall, method, serviceResult);
         return serviceResult;
+    }
+
+    /// <summary>
+    /// OPC UA の <see cref="ISystemContext"/> から uaether のユーザー ID を解決する。
+    /// SDK の匿名識別子（空 / <c>"Anonymous"</c>）は null（匿名ロール）に正規化する（→ §9.2）。
+    /// </summary>
+    private static string? ResolveUserId(ISystemContext context)
+    {
+        var userId = context.UserId;
+        if (string.IsNullOrEmpty(userId) || string.Equals(userId, "Anonymous", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return userId;
     }
 
     /// <summary>
@@ -1406,6 +1443,7 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
     private readonly ILogger _logger;
     private readonly IAuditLogService? _auditLog;
     private readonly IResourceGuard? _resourceGuard;
+    private readonly IAuthorizationService? _authorization;
     private readonly StringCollection _namespaceUris;
 
     /// <summary>ノードマネージャーファクトリを作成する。</summary>
@@ -1415,13 +1453,15 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
     /// <param name="logger">ロガー。</param>
     /// <param name="auditLog">監査ログサービス。null の場合 DB 記録は行わない（→ Issue #3）。</param>
     /// <param name="resourceGuard">リソース保護。null の場合 Backpressure を行わない（→ Issue #28）。</param>
+    /// <param name="authorization">認可サービス。null の場合 権限チェックを行わない（→ Issue #32）。</param>
     public UaetherNodeManagerFactory(
         AddressSpaceModel model,
         IDeviceRegistry devices,
         TimeSpan samplingInterval,
         ILogger logger,
         IAuditLogService? auditLog = null,
-        IResourceGuard? resourceGuard = null)
+        IResourceGuard? resourceGuard = null,
+        IAuthorizationService? authorization = null)
     {
         _model = model;
         _devices = devices;
@@ -1429,6 +1469,7 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
         _logger = logger;
         _auditLog = auditLog;
         _resourceGuard = resourceGuard;
+        _authorization = authorization;
         _model.Namespaces.Register("urn:uaether:config");
         _namespaceUris = [];
         for (uint index = 1; index < _model.Namespaces.Count; index++)
@@ -1460,7 +1501,8 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
             _samplingInterval,
             _logger,
             _auditLog,
-            _resourceGuard);
+            _resourceGuard,
+            _authorization);
         return NodeManager;
     }
 

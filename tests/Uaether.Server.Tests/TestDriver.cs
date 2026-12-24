@@ -43,6 +43,9 @@ internal sealed class TestDriver : IDriver, IReadableDriver, IWritableDriver
     /// <summary>読み取り呼び出し回数。</summary>
     public int ReadCount { get; private set; }
 
+    /// <summary>書き込み呼び出し回数。</summary>
+    public int WriteCount { get; private set; }
+
     /// <summary>現在アクティブなドライバ購読数。</summary>
     public int ActiveSubscriptionCount
     {
@@ -136,6 +139,7 @@ internal sealed class TestDriver : IDriver, IReadableDriver, IWritableDriver
     {
         lock (_lock)
         {
+            WriteCount++;
             _values[mapping.Address] = value;
         }
 

@@ -9,6 +9,7 @@
     <Project Path="src/Uaether.Drivers.Virtual/Uaether.Drivers.Virtual.csproj" />
     <Project Path="src/Uaether.Host/Uaether.Host.csproj" />
     <Project Path="src/Uaether.Scripting/Uaether.Scripting.csproj" />
+    <Project Path="src/Uaether.Security/Uaether.Security.csproj" />
     <Project Path="src/Uaether.Server/Uaether.Server.csproj" />
     <Project Path="src/Uaether.Transforms/Uaether.Transforms.csproj" />
   </Folder>
@@ -19,6 +20,7 @@
     <Project Path="tests/Uaether.Drivers.Tests/Uaether.Drivers.Tests.csproj" />
     <Project Path="tests/Uaether.Host.Tests/Uaether.Host.Tests.csproj" />
     <Project Path="tests/Uaether.IntegrationTests/Uaether.IntegrationTests.csproj" />
+    <Project Path="tests/Uaether.Security.Tests/Uaether.Security.Tests.csproj" />
     <Project Path="tests/Uaether.Server.Tests/Uaether.Server.Tests.csproj" />
     <Project Path="tests/Uaether.Transforms.Tests/Uaether.Transforms.Tests.csproj" />
   </Folder>

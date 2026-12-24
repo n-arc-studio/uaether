@@ -52,6 +52,49 @@
         "SampleIntervalMs": { "type": "integer", "minimum": 0 }
       }
     },
+    "Security": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "AnonymousRole": { "type": "string", "minLength": 1 },
+        "KeyFilePath": { "type": "string" },
+        "SecretStorePath": { "type": "string" },
+        "CertificateTrustListPath": { "type": "string" },
+        "Roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["Id"],
+            "properties": {
+              "Id": { "type": "string", "minLength": 1 },
+              "DisplayName": { "type": "string" },
+              "Permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["Read", "Write", "Call", "ScriptEdit", "DriverEdit", "NorthboundEdit", "AddressSpaceEdit", "FileRead", "FileWrite", "Update", "FleetAdmin", "Admin"]
+                }
+              }
+            }
+          }
+        },
+        "Users": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["Id", "PasswordHash"],
+            "properties": {
+              "Id": { "type": "string", "minLength": 1 },
+              "DisplayName": { "type": "string" },
+              "RoleIds": { "type": "array", "items": { "type": "string" } },
+              "PasswordHash": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
     "Devices": {
       "type": "array",
       "items": {

@@ -146,6 +146,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     private UaetherServerHost? _serverHost;
     private UaetherNodeManagerFactory? _nodeManagerFactory;
     private readonly IResourceGuard? _resourceGuard;
+    private readonly Uaether.Security.IAuthorizationService? _authorization;
     private int _revision;
 
     /// <summary>バックエンドを作成する。</summary>
@@ -153,17 +154,20 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     /// <param name="loggerFactory">ロガーファクトリ。</param>
     /// <param name="auditLog">監査ログサービス。null の場合監査記録は行わない（→ Issue #3）。</param>
     /// <param name="resourceGuard">リソース保護。null の場合 Backpressure を行わない（→ Issue #28）。</param>
+    /// <param name="authorization">認可サービス。null の場合 OPC UA 側で権限チェックを行わない（→ Issue #32）。</param>
     public UaetherBackend(
         IConfiguration configuration,
         ILoggerFactory loggerFactory,
         IAuditLogService? auditLog = null,
-        IResourceGuard? resourceGuard = null)
+        IResourceGuard? resourceGuard = null,
+        Uaether.Security.IAuthorizationService? authorization = null)
     {
         _configuration = configuration;
         _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<UaetherBackend>();
         _auditLog = auditLog;
         _resourceGuard = resourceGuard;
+        _authorization = authorization;
         _schemaPath = Path.Combine(AppContext.BaseDirectory, "schemas", "uaether-sugar.xsd");
         _nodeIdMapPath = configuration["Uaether:AddressSpace:NodeIdMapPath"];
         if (!string.IsNullOrWhiteSpace(_nodeIdMapPath))
@@ -995,7 +999,8 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             serverOptions.DefaultSamplingInterval,
             _loggerFactory.CreateLogger<UaetherNodeManager>(),
             _auditLog,
-            _resourceGuard);
+            _resourceGuard,
+            _authorization);
         var host = new UaetherServerHost(
             serverOptions,
             nodeManagerFactory,

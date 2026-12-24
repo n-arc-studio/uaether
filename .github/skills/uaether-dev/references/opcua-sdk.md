@@ -27,8 +27,17 @@ dotnet add $probe package OPCFoundation.NetStandard.Opc.Ua
 
 ## Subscription / MonitoredItem（#20 で確定）
 
-- **単数形フックは呼ばれない**: `CreateMonitoredItem` / `DeleteMonitoredItem` は `override` としてコンパイルは通るが
-  SDK 1.5.378.210 では一度も呼ばれない。実際に呼ばれるのは複数形:
+- **単数形 `CreateMonitoredItem` は「項目単位の拒否」経路として呼ばれる**（#28 で訂正）:
+  base の `CreateMonitoredItems` は項目ごとに virtual `CreateMonitoredItem`（`protected`）を呼ぶ。
+  項目を生成せず拒否したい（例: Backpressure で `Bad_ServerTooBusy`）場合はこの単数形を override し
+  `filterResult = null; monitoredItem = null; return (ServiceResult)StatusCodes.BadServerTooBusy;` と返す。
+  SDK 自身の拒否経路なので errors がそのままクライアントへ伝播する。
+  ※ 複数形 `CreateMonitoredItems` override 内で `errors[i]` にエラーを代入しても、項目を生成しない場合
+  SDK の `Subscription` 側が `monitoredItems[i] == null` を見て `Bad_NodeIdUnknown` に**上書き**する
+  （→ 拒否には使えない。値の書き換え（Sampling 間引き等）は複数形、拒否は単数形）。
+  ※ 旧記載「単数形は一度も呼ばれない」は**ドライバ購読バインド**の観察で、拒否経路では呼ばれる。
+  `DeleteMonitoredItem`（単数形）は依然呼ばれず、実際に呼ばれるのは複数形:
+
   ```csharp
   public override void CreateMonitoredItems(
       OperationContext context, uint subscriptionId, double publishingInterval,
@@ -43,6 +52,7 @@ dotnet add $probe package OPCFoundation.NetStandard.Opc.Ua
       IList<bool> processedItems,   // IList<NodeHandle> ではない
       IList<ServiceResult> errors)
   ```
+
   アクセス修飾子は `public`（`protected` にすると CS0507）。base 呼び出し後も `monitoredItems[i]` / `errors[i]` が
   `null` のことがあるため、要求側の `itemsToCreate[i].ItemToMonitor.NodeId` 基準で判定する。
 - **SamplingInterval の revised 値**: サーバーは `variable.MinimumSamplingInterval` 属性にクランプする

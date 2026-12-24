@@ -2,6 +2,7 @@ using Serilog;
 using Uaether.Audit;
 using Uaether.Host;
 using Uaether.Host.Components;
+using Uaether.Security;
 using Uaether.Server;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -42,6 +43,22 @@ builder.Services.AddSingleton<IProcessSampler>(new SystemProcessSampler());
 builder.Services.AddSingleton<ResourceMonitor>();
 builder.Services.AddSingleton<IResourceGuard>(static sp => sp.GetRequiredService<ResourceMonitor>());
 builder.Services.AddHostedService(static sp => sp.GetRequiredService<ResourceMonitor>());
+
+// セキュリティ基盤（→ Issue #32 / §9.2 / §9.4 / §9.5）。ロール未宣言なら匿名・未知ユーザーは
+// 権限なし（UA 側の書込み・Method 拒否）になる（→ §9.1「書き込みは初期状態で無効」）。
+var securityOptions = builder.Configuration.GetSection("Uaether:Security").Get<SecurityOptions>()
+    ?? new SecurityOptions();
+builder.Services.AddSingleton(securityOptions);
+builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+builder.Services.AddSingleton<IAuthorizationService>(static sp =>
+    sp.GetRequiredService<SecurityOptions>().BuildAuthorizationService());
+var keyFilePath = securityOptions.KeyFilePath ?? Path.Combine(AppContext.BaseDirectory, "data", "uaether.key");
+var secretStorePath = securityOptions.SecretStorePath ?? Path.Combine(AppContext.BaseDirectory, "data", "secrets.json");
+var trustListPath = securityOptions.CertificateTrustListPath ?? Path.Combine(AppContext.BaseDirectory, "data", "cert-trustlist.json");
+var secretProtector = new AesGcmSecretProtector(keyFilePath);
+builder.Services.AddSingleton<ISecretProtector>(secretProtector);
+builder.Services.AddSingleton<ISecretStore>(new FileSecretStore(secretStorePath, secretProtector));
+builder.Services.AddSingleton<ICertificateTrustStore>(new FileCertificateTrustStore(trustListPath));
 
 builder.Services.AddSingleton<UaetherBackend>();
 builder.Services.AddSingleton<CallProgressTracker>();
