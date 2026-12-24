@@ -2201,7 +2201,7 @@ uaether のソフトウェアコードは **All Rights Reserved（利用許諾�
 
 | 優先度 | プロトコル | 対象メーカー | 実装方針 | ライセンス |
 |---|---|---|---|---|
-| **P0** | Modbus TCP | 全メーカー | **NModbus**（v4、純 C#）/ 自作 | MIT |
+| **P0** | Modbus TCP | 全メーカー | **NModbus**（3.0.83、純 C#）/ 自作 | MIT |
 | **P0** | Modbus RTU | 全メーカー | 同上（`System.IO.Ports`） | MIT |
 | **P0** | OPC UA Client | 全メーカー | OPCFoundation.NetStandard | MIT |
 | **P0** | 仮想設備 | — | 自社実装 | 自社 |
@@ -2260,7 +2260,7 @@ plugins/                                ← 顧客・パートナーが配置
 |---|---|---|---|
 | .NET 10 Runtime | 実行基盤 | MIT / Apache 2.0 | 自己包含 or 共有 |
 | OPCFoundation.NetStandard | UA サーバー / クライアント | MIT | NuGet |
-| NModbus (v4) | Modbus TCP / RTU | MIT | NuGet |
+| NModbus 3.0.83 | Modbus TCP / RTU | MIT | NuGet |
 | S7NetPlus (S7.Net) | Siemens S7comm | MIT | NuGet |
 | libplctag | EtherNet/IP CIP | **MPL 2.0**（選択） | ネイティブ動的リンク |
 | BACsharp | BACnet/IP | MIT | NuGet |
@@ -2329,7 +2329,7 @@ Godot を使わない構成も同一製品ラインで提供できる。
   ユーザーが差し替え可能にする（LGPL 互換の要件を満たすため）
 - **MC Protocol / FINS** はメーカーが仕様書を公開しているため、自社実装が現実的。
   実装は純 C# で完結し、依存を増やさない
-- **Modbus は NModbus（v4）**。旧 NModbus4 は 2022 年にアーカイブ済みのため不使用
+- **Modbus は NModbus 3.0.83**。旧 NModbus4 は 2022 年にアーカイブ済みのため不使用
 
 ---
 
@@ -4013,10 +4013,10 @@ uaether が集めた値を**外へ出す**層（→ §8.5）と、**外から守
 | 翻訳の品質保証体制 | 安全関連文字列の人間レビューを誰が承認するか（21 CFR Part 11 の software validation に紐づく） | Phase 2 |
 | スクリプトの Lua 併用の優先度 | 既定は Jint（JS）。Lua は需要確認後に実装 | Phase 6 |
 | スクリプトの署名必須化 | 本番で Ed25519 署名を必須にするか、設定オプションにするか | Phase 6 |
-| 構造体の**既定公開モード** | §4.5.3 の A / B / C のどれを既定にするか。C 推奨だが負荷検証後 | Phase 1 |
+| 構造体の**既定公開モード** | ~~§4.5.3 の A / B / C のどれを既定にするか~~ → **決定: モード C**（親 Variant + 子 Variable、値は親を原典に伝播。→ §4.5.3） | ~~Phase 1~~ 決定済み（2026-12） |
 | 構造体配列の**履歴集約** | フィールド指定の ReadProcessed をどこまで実装するか（UA クライアント側の要求確認） | Phase 4 |
 | 変換の**生値保存既定** | `KeepRaw` を既定 `false` にするか、監査重視で `true` にするか（容量とトレーサビリティの权衡） | Phase 4 着手前 |
-| `UnitConvert` の**拡張単位** | 温度・圧力・長さ・流量以外の単位表をどう拡張するか（顧客定義単位の衝突） | Phase 1 |
+| `UnitConvert` の**拡張単位** | ~~温度・圧力・長さ・流量以外の単位表をどう拡張するか~~ → **決定: `Register()` のみ**（XSD 既定外の単位は実行時登録で許容、XSD には追加しない。→ §8.4） | ~~Phase 1~~ 決定済み（2026-12） |
 | 変換ステージの**追加** | 現場で必要なステージが足りない場合、C# で増やすか `<Script>` で回避させるか | Phase 6 |
 | スクリプトドライバの性能上限 | Jint で 1 読み取り 0.1〜0.5 ms の実測。実測値から C# 移行の閾値を確定 | Phase 6 |
 | 独自プロトコルの逆解析支援 | フレーム相関の自動推定ツールを提供するか（`driver frames` までか） | Phase 6 |
@@ -4036,8 +4036,8 @@ uaether が集めた値を**外へ出す**層（→ §8.5）と、**外から守
 | Avro / Protobuf の**スキーマレジストリ** | Confluent Schema Registry を必須にするか、スキーマをローカル管理にするか | Phase 10 |
 | コンパニオンモデルの**同梱範囲** | 対象業界（モーション / 工作機械 / プロセス / ロボット）と、同梱 versus `companion fetch` の線引き | Phase 4 着手前 |
 | コンパニオン NodeSet2 の**再配布条件** | OPC Foundation の仕様利用条件で再配布可能な範囲の確認。不可なものは取得のみ | Phase 4 着手前 |
-| `urn:uaether:config` の**公開方針** | uaether 固有の型宣言を外部クライアントに公開するか（設定が読める）、内部専用にするか | Phase 1 |
-| Property 書き込みの**可否** | 設定変更を API 経由に限定するか、Property 書き込みも許すか（→ §4.1.1 の既定は読み取り専用） | Phase 1 |
+| `urn:uaether:config` の**公開方針** | ~~内部専用か~~ → **決定: 閲覧のみ可**（`Browse` / `Read` 可能、Write 不可。→ §4.1.1） | ~~Phase 1~~ 決定済み（2026-12） |
+| Property 書き込みの**可否** | ~~API 経由に限定するか~~ → **決定: 読み取り専用**（`CurrentRead` のみ。変更は `ApplyEdit` / gRPC API 経由。→ §4.1.1） | ~~Phase 1~~ 決定済み（2026-12） |
 
 ### 追加機能として検討中（未採用）
 
@@ -4061,7 +4061,7 @@ uaether が集めた値を**外へ出す**層（→ §8.5）と、**外から守
 - FINS User's Manual（Omron）
 - libplctag（EtherNet/IP / Modbus / AB 通信ライブラリ、MPL 2.0 / LGPL 2+ デュアル）
 - S7NetPlus / S7.Net（Siemens S7 通信、純 C#、MIT）
-- NModbus v4（Modbus、MIT。旧 NModbus4 はアーカイブ済み）
+- NModbus 3.0.83（Modbus、MIT。旧 NModbus4 はアーカイブ済み）
 - BACsharp（bacnet-stack、MIT）
 - OPC UA Part 4：File Transfer Set（File / FileSystem / FileTransferSet）
 - OPC UA Part 11：Conformance Units（Embedded / Standard Server）

@@ -10,15 +10,15 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 | ID | タスク | 状態 | 詳細 |
 | --- | --- | --- | --- |
 | A | 新規 NuGet 依存のライセンス宣言 | ✅ 完了 | [progress/A-licenses.md](progress/A-licenses.md) |
-| B | 設計書 §16 の未決事項 | 🟡 判断済み・ドキュメント反映待ち | [progress/B-design-decisions.md](progress/B-design-decisions.md) |
-| C | NodeSet2 エクスポートの XSD 検証 | ⏳ 未着手（方針確定） | [progress/C-nodeset-xsd.md](progress/C-nodeset-xsd.md) |
+| B | 設計書 §16 の未決事項 | ✅ 完了（Phase 1 の 4 判断を反映） | [progress/B-design-decisions.md](progress/B-design-decisions.md) |
+| C | NodeSet2 エクスポートの XSD 検証 | ✅ 完了（公式 XSD 取り込み・検証テスト追加） | [progress/C-nodeset-xsd.md](progress/C-nodeset-xsd.md) |
 | D1 | ドライバ抽象層 | ✅ 完了 | [progress/D1-driver-abstractions.md](progress/D1-driver-abstractions.md) |
 | D2 | Modbus TCP ドライバ | ✅ 完了 | [progress/D2-modbus-driver.md](progress/D2-modbus-driver.md) |
 | D3 | Virtual ドライバ | ✅ 完了 | [progress/D3-virtual-driver.md](progress/D3-virtual-driver.md) |
 | D4 | OPC UA サーバーホスト | 🟡 初期実装済み（Object / Variable / Method / ObjectType / VariableType / ReferenceType 対応、残課題あり） | [progress/D4-ua-server.md](progress/D4-ua-server.md) |
 | D5 | gRPC API | ✅ 完了（WatchProgress / FleetService 最小実装 / UaetherError / Import NodeSet2・CSV） | [progress/D5-grpc-api.md](progress/D5-grpc-api.md) |
 | D8 | Web UI（Blazor）で動作確認 | ✅ 初期実装済み（ノード単位編集 UI 追加） | [progress/D8-web-ui.md](progress/D8-web-ui.md) |
-| D6 | appsettings の設定スキーマ | ⏳ 未着手 | [progress/D6-appsettings-schema.md](progress/D6-appsettings-schema.md) |
+| D6 | appsettings の設定スキーマ | ✅ 完了（JSON Schema + 起動時検証） | [progress/D6-appsettings-schema.md](progress/D6-appsettings-schema.md) |
 | D7 | エンドツーエンド統合テスト | ✅ 完了（Phase 1 出口条件、コア + 横断 5 シナリオ） | [progress/D7-integration-test.md](progress/D7-integration-test.md) |
 | E | 軽微な技術的残課題（ライセンスチェック） | ✅ 完了 | [progress/E-misc.md](progress/E-misc.md) |
 
@@ -26,17 +26,18 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 
 - TFM: net10.0（LTS）へ更新済み（`Directory.Build.props` 一元化 / CI `10.0.x`）
 - ビルド: `dotnet build uaether.slnx` 警告 0・エラー 0
-- テスト: 272 件成功（Core 66 / Drivers 47 / AddressSpace 63 / Server 58 / Transforms 5 / Host 28 / Integration 5）。
+- テスト: 318 件成功（Core 100 / Drivers 47 / AddressSpace 66 / Server 58 / Transforms 5 / Host 37 / Integration 5）。
   Integration の 5 件は `Uaether.IntegrationTests`（→ Issue #14 / #47 / #49 / #52）で、
   コアシナリオ 1 件（Modbus TCP スレーブ値変化 → UA MonitoredItem で受信）と横断 4 件
   （Method 方式 A / ApplyEdit Add→Undo / Outbound Clamp Reject / デバイス切断→Bad 品質）。
   `dotnet test uaether.slnx`（CI build ジョブ）に含む。
-  AddressSpace の 63 件には NodeSet2 エクスポート／ロードと糖衣⇄NodeSet2 往復テスト 5 件（`Trait("Category","NodeSet2")`、→ Issue #18 / #1）と型ノード検証 8 件（→ Issue #1）を含む。
+  AddressSpace の 66 件には NodeSet2 エクスポート／ロードと糖衣⇄NodeSet2 往復テスト 5 件（`Trait("Category","NodeSet2")`、→ Issue #18 / #1）、型ノード検証 8 件（→ Issue #1）、公式 `UANodeSet.xsd` との整合検証 3 件（`Trait("Category","Schema")`、→ Issue #13）を含む。
   Server.Tests の 58 件には `MonitoredItemIntegrationTests` 8 件と `TypeNodeIntegrationTests` 6 件（`Trait("Category","Integration")`）を含む。
-  Host.Tests の 28 件には gRPC 残課題（→ Issue #9 / #10 / #11）の `GrpcErrorMapperTests`・`CallProgressTrackerTests`・`ImportTests` を含む。
+  Host.Tests の 37 件には gRPC 残課題（→ Issue #9 / #10 / #11）の `GrpcErrorMapperTests`・`CallProgressTrackerTests`・`ImportTests`、NodeIdMap 永続化の再起動シミュレーション 3 件（→ Issue #5）、設定検証 6 件（→ Issue #12）を含む。
   Subscription / MonitoredItem（#20）の subscribe・Deadband・Queue・Sampling 交渉・Delete・Transfer がすべて green。
   型ノード（#1）の HasSubtype 接続・IsAbstract / InverseName / Symmetric 反映がすべて green
-- ライセンス: `pwsh build/check-licenses.ps1` 29 依存で合格
+  Core.Tests の 100 件には `NodeId` / `StatusCode` / `DataValue` / `QualifiedName` の単体テスト（→ Issue #15）を含む。
+- ライセンス: `pwsh build/check-licenses.ps1` 40 依存で合格
 - GUI: `dotnet run --project src/Uaether.Host` → `http://localhost:5000` で
   ダッシュボード（ライブ値・メソッド実行）・デバイス接続切替・アドレス空間 XML 編集／適用を確認済み
 
@@ -81,8 +82,8 @@ DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 
 | 横断 | gRPC 残（WatchProgress / UaetherError / Import 形式） | #9, #10, #11（✅ 完了） |
 | 横断 | Web UI 残（Add UI / Undo/Redo / Babylon.js） | #6, #8 |
 | 横断 | 監査ログ基盤 / TLS | #3, #16 |
-| 横断 | D6 appsettings スキーマ / C XSD 検証 / D7 統合テスト | #12, #13, #14 |
-| 横断 | Core.Tests 警告解消 / B 設計判断反映 | #15, #17 |
+| 横断 | D6 appsettings スキーマ / C XSD 検証 / D7 統合テスト | #12, #13, #14（✅ 完了） |
+| 横断 | Core.Tests 警告解消 / B 設計判断反映 | #15, #17（✅ 完了） |
 
 ### 当面の着手順（Phase 1 完了が最優先）
 
@@ -93,5 +94,5 @@ DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 
 5. **#6** ノード追加（Add）UI と Undo/Redo → ✅ 完了（#48 / #50 / #51）
 6. **#14** 統合テスト（Phase 1 出口条件）→ ✅ 完了（#47 / #49 / #52、2026-12-24）
 
-→ **Phase 1 の出口条件を達成**（#6 / #14 クローズ）。次は Phase 2（#34 Godot PoC ゲート）または
-横断残課題（#9〜#11 gRPC、#12/#13/#17）へ。
+→ **Phase 1 の出口条件を達成**（#6 / #14 クローズ）。Phase 1 後片付け（#5 / #12 / #13 / #15 / #17）も完了（2026-12-24）。
+次は Phase 2（#34 Godot PoC ゲート）または横断残課題（#6 Web UI / #3 監査ログ / #16 TLS）。

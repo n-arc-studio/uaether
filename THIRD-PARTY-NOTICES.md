@@ -18,9 +18,9 @@
 
 | 依存 | 用途 | ライセンス | 同梱形式 |
 |---|---|---|---|
-| .NET 9 Runtime | 実行基盤 | MIT / Apache 2.0 | 自己包含 or 共有 |
+| .NET 10 Runtime | 実行基盤 | MIT / Apache 2.0 | 自己包含 or 共有 |
 | OPCFoundation.NetStandard | UA サーバー / クライアント | MIT | NuGet |
-| NModbus (v4) | Modbus TCP / RTU | MIT | NuGet |
+| NModbus 3.0.83 | Modbus TCP / RTU | MIT | NuGet |
 | S7NetPlus (S7.Net) | Siemens S7comm | MIT | NuGet |
 | libplctag | EtherNet/IP CIP | MPL 2.0（選択） | ネイティブ動的リンク |
 | BACsharp | BACnet/IP | MIT | NuGet |
@@ -37,6 +37,19 @@
 | Godot Engine 4 | クライアント描画（3D） | MIT | ランタイム同梱 |
 | Blazor | Web UI | Apache 2.0 | NuGet |
 | Babylon.js | Web 2D HMI | MIT | npm |
+
+## Phase 1 で実装済みの実行時依存
+
+`build/check-licenses.ps1` で CI 検査済み（→ [docs/progress/A-licenses.md](docs/progress/A-licenses.md)）。
+
+| 依存 | バージョン | 用途 | ライセンス |
+|---|---|---|---|
+| OPCFoundation.NetStandard.Opc.Ua / .Server | 1.5.378.210 | OPC UA サーバー | OPC Foundation MIT |
+| NModbus | 3.0.83 | Modbus TCP ドライバ | MIT |
+| Grpc.AspNetCore | 2.85.0 | gRPC サーバー | Apache-2.0 |
+| Grpc.StatusProto | 2.85.0 | `google.rpc.Status` / `UaetherError` | Apache-2.0 |
+| Microsoft.Data.Sqlite | 10.0.16 | 設定・監査・履歴 | MIT |
+| Serilog（Extensions.Hosting / Settings.Configuration / Sinks.Console） | 10.0.0 / 10.0.1 / 6.1.2 | ロギング | Apache-2.0 |
 
 ## テスト依存
 

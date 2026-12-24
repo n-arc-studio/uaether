@@ -49,8 +49,12 @@
 - Method の方式 C（スクリプト実行 / Jint）、`MethodLock`、実行タイムアウト、`AuditMethodCallEvent` は未実装
 - Method の入力/出力引数の値検証（型・個数）は未実施
 - カスタム Structure / Enumeration の実体 NodeId / Encoding ノードは未生成。現在は標準の Structure / Enumeration DataType を割り当てる
-- Host の Sugar XML 読込時は `NodeIdMap` をインメモリ生成するため、自動採番の永続化は未対応
-- `Uaether:Server` / `Uaether:Devices` の設定スキーマと検証は D6 で整理する
+- ~~Host の Sugar XML 読込時は `NodeIdMap` をインメモリ生成するため、自動採番の永続化は未対応~~
+  → 対応済み（Issue #5）: `Uaether:AddressSpace:NodeIdMapPath` に JSON パスを指定すると
+  起動時に復元・リロード後に保存し、再起動後も自動採番が巻き戻らない（`NodeIdMapStore`）
+- ~~`Uaether:Server` / `Uaether:Devices` の設定スキーマと検証は D6 で整理する~~
+  → 対応済み（Issue #12、[D6-appsettings-schema.md](D6-appsettings-schema.md)）:
+  起動時に `UaetherConfigValidator` へ渡し、不正設定は明確なエラーで起動中止
 
 ## 型ノード公開（Issue #1）
 

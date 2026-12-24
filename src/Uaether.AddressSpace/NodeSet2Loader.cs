@@ -17,7 +17,6 @@ namespace Uaether.AddressSpace;
 #pragma warning disable CA1822
 public sealed class NodeSet2Loader
 {
-    private static readonly XNamespace Ua = NodeSet2Constants.UaNamespace;
     private static readonly XNamespace Ux = NodeSet2Constants.ConfigNamespace;
     private static readonly XNamespace Types = NodeSet2Constants.TypesNamespace;
 
@@ -83,7 +82,8 @@ public sealed class NodeSet2Loader
         // 2 パス目：型宣言
         foreach (var el in root.Elements(Types + "UADataType"))
         {
-            if (el.Element(Types + "Value") is not null)
+            // 公式 NodeSet2 では構造体・列挙とも Definition/Field。列挙は Field に Value 属性を持つ（→ Issue #13）
+            if (IsEnumType(el))
             {
                 model.AddEnumType(ParseEnumType(el));
             }
@@ -227,6 +227,18 @@ public sealed class NodeSet2Loader
         return dataType;
     }
 
+    private static bool IsEnumType(XElement dataTypeEl)
+    {
+        var definition = dataTypeEl.Element(Types + "Definition");
+        if (definition is null)
+        {
+            return false;
+        }
+
+        // 列挙の Field は Value 属性（数値）を持つ。構造体の Field は持たない（→ 公式 UANodeSet.xsd）
+        return definition.Elements(Types + "Field").Any(f => f.Attribute("Value") is not null);
+    }
+
     private static StructureTypeDeclaration ParseStructureType(XElement el)
     {
         var browseName = (string)el.Attribute("BrowseName")!;
@@ -238,7 +250,7 @@ public sealed class NodeSet2Loader
             ResolveFieldDataType((string)f.Attribute("DataType")!),
             (int?)f.Attribute("ValueRank") ?? 0,
             ParseArrayDimensions((string?)f.Attribute("ArrayDimensions")),
-            (string?)f.Attribute("Description"))).ToList() ?? [];
+            f.Element(Types + "Description")?.Value)).ToList() ?? [];
 
         // BaseType は HasSuperType 参照ではなく config プロパティを正本とする（→ 往復の可逆性）
         var typeConfig = FindTypeConfig(el);
@@ -260,11 +272,12 @@ public sealed class NodeSet2Loader
         var browseName = (string)el.Attribute("BrowseName")!;
         var name = browseName.Contains(':', StringComparison.Ordinal) ? browseName[(browseName.IndexOf(':') + 1)..] : browseName;
 
-        var fields = el.Element(Types + "Value")?.Elements(Types + "EnumField")
+        // 公式形式: Definition/Field の Value 属性（→ Issue #13）
+        var fields = el.Element(Types + "Definition")?.Elements(Types + "Field")
             .Select(f => new EnumFieldDeclaration(
                 (string)f.Attribute("Name")!,
                 (long)f.Attribute("Value")!,
-                (string?)f.Attribute("DisplayName"))).ToList() ?? [];
+                f.Element(Types + "DisplayName")?.Value)).ToList() ?? [];
 
         return new EnumTypeDeclaration { Name = name, Fields = fields };
     }
@@ -278,8 +291,8 @@ public sealed class NodeSet2Loader
             return null;
         }
 
-        // config 変数は UADataType の子として出力されている（→ NodeSet2Exporter.ExportDataType）
-        var configEl = dataTypeEl.Elements(Types + "UAVariable")
+        // config 変数は公式 NodeSet2 準拠のためルート直下に出力されている（→ Issue #13）
+        var configEl = dataTypeEl.Document?.Root?.Elements(Types + "UAVariable")
             .FirstOrDefault(v => (string?)v.Attribute("NodeId") == configId.ToString());
         var json = configEl?.Element(Types + "Value")?.Element(Types + "String")?.Value;
         return json is null ? null : JsonSerializer.Deserialize<TypeConfig>(json, JsonOptions);
@@ -312,9 +325,9 @@ public sealed class NodeSet2Loader
             return default;
         }
 
-        var locale = el.Element(Ua + "Locale")?.Value;
-        var text = el.Element(Ua + "Text")?.Value ?? el.Value;
-        return new LocalizedText(text, locale ?? string.Empty);
+        // 公式 LocalizedText は simpleContent（テキスト + Locale 属性、→ Issue #13）
+        var locale = (string?)el.Attribute("Locale");
+        return new LocalizedText(el.Value, locale ?? string.Empty);
     }
 
     private static AccessLevel ParseAccessLevel(string? raw) =>

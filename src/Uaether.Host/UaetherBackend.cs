@@ -112,11 +112,15 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     private static readonly Action<ILogger, string, int, string, Exception?> TransformFailedLog =
         LoggerMessage.Define<string, int, string>(LogLevel.Warning, new EventId(13, "TransformFailed"),
             "Transform failed for node {NodeId} at stage {StageIndex} with {StatusCode}");
+    private static readonly Action<ILogger, string, string, Exception?> NodeIdMapPersistFailedLog =
+        LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(14, "NodeIdMapPersistFailed"),
+            "NodeIdMap の永続化に失敗しました（{Path}）: {Message}");
 
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<UaetherBackend> _logger;
     private readonly IConfiguration _configuration;
     private readonly string _schemaPath;
+    private readonly string? _nodeIdMapPath;
     private readonly SemaphoreSlim _reloadLock = new(1, 1);
     private readonly CancellationTokenSource _cts = new();
     private readonly ConcurrentDictionary<NodeId, DataValue> _liveValues = new();
@@ -145,6 +149,13 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<UaetherBackend>();
         _schemaPath = Path.Combine(AppContext.BaseDirectory, "schemas", "uaether-sugar.xsd");
+        _nodeIdMapPath = configuration["Uaether:AddressSpace:NodeIdMapPath"];
+        if (!string.IsNullOrWhiteSpace(_nodeIdMapPath))
+        {
+            // 自動採番の進みを復元し、再起動後の NodeId 巻き戻りを防ぐ（→ Issue #5 / §4.1.3）
+            NodeIdMapStore.Load(_nodeIdMapPath, _nodeIdMap);
+        }
+
         _currentXml = configuration["Uaether:AddressSpaceXml"] ?? DemoModel.Xml;
         _model = BuildModel(_currentXml);
     }
@@ -776,7 +787,26 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         await StartUaServerAsync(model, cancellationToken).ConfigureAwait(false);
 
         var revision = Interlocked.Increment(ref _revision);
+        PersistNodeIdMap();
         AddressSpaceChanged?.Invoke(this, revision);
+    }
+
+    private void PersistNodeIdMap()
+    {
+        if (string.IsNullOrWhiteSpace(_nodeIdMapPath))
+        {
+            return;
+        }
+
+        try
+        {
+            NodeIdMapStore.Save(_nodeIdMapPath, _nodeIdMap);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AddressSpaceException)
+        {
+            // 永続化失敗でも稼働は継続する（採番進みは失われるが、現プロセス内の一貫性は保たれる）
+            NodeIdMapPersistFailedLog(_logger, _nodeIdMapPath, ex.Message, null);
+        }
     }
 
     private async Task TeardownAsync()

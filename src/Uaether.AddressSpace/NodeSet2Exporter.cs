@@ -57,7 +57,12 @@ public sealed class NodeSet2Exporter
 
         foreach (var structure in model.StructureTypes)
         {
-            root.Add(ExportDataType(structure, uxIndex));
+            var (typeEl, configEl) = ExportDataType(structure, uxIndex);
+            root.Add(typeEl);
+            if (configEl is not null)
+            {
+                root.Add(configEl);
+            }
         }
 
         foreach (var enumType in model.EnumTypes)
@@ -213,7 +218,7 @@ public sealed class NodeSet2Exporter
 
     // ===== 構造体型 / 列挙型 =====
 
-    private static XElement ExportDataType(StructureTypeDeclaration type, uint uxIndex)
+    private static (XElement TypeElement, XElement? ConfigElement) ExportDataType(StructureTypeDeclaration type, uint uxIndex)
     {
         var el = new XElement(Types + "UADataType",
             new XAttribute("NodeId", TypeNodeId(type.Name).ToString()),
@@ -246,7 +251,7 @@ public sealed class NodeSet2Exporter
 
             if (field.Description is not null)
             {
-                fieldEl.Add(new XAttribute("Description", field.Description));
+                fieldEl.Add(new XElement(Types + "Description", field.Description));
             }
 
             definition.Add(fieldEl);
@@ -255,16 +260,18 @@ public sealed class NodeSet2Exporter
         el.Add(definition);
 
         // 型自体の付随設定（BaseType / ValueRank / ArrayDimensions / DefaultEncoding / Version）は config プロパティへ
+        // （公式 NodeSet2 は UADataType の子要素として UAVariable を許さないためルート直下に出力する、→ Issue #13）
         var typeConfig = new TypeConfig(type.BaseType, type.ValueRank, type.ArrayDimensions, type.DefaultEncoding, type.Version);
         if (type.BaseType is not null || type.ValueRank != 0 || type.ArrayDimensions is { Length: > 0 } || type.DefaultEncoding != "Binary" || type.Version is not null)
         {
             var configId = ConfigPropertyId(TypeNodeId(type.Name));
             el.Element(Types + "References")!.Add(
                 new XElement(Types + "Reference", new XAttribute("ReferenceType", "HasProperty"), configId.ToString()));
-            el.Add(new XElement(Types + "UAVariable",
+            var configEl = new XElement(Types + "UAVariable",
                 new XAttribute("NodeId", configId.ToString()),
                 new XAttribute("BrowseName", $"{uxIndex.ToString(CultureInfo.InvariantCulture)}:{NodeSet2Constants.ConfigContainerName}"),
                 new XAttribute("DataType", "i=13"),
+                new XAttribute("ValueRank", "-1"),
                 new XElement(Types + "DisplayName", NodeSet2Constants.ConfigContainerName),
                 new XElement(Types + "References",
                     new XElement(Types + "Reference",
@@ -272,10 +279,11 @@ public sealed class NodeSet2Exporter
                         new XAttribute("IsForward", "false"),
                         TypeNodeId(type.Name).ToString())),
                 new XElement(Types + "Value",
-                    new XElement(Types + "String", JsonSerializer.Serialize(typeConfig, JsonOptions)))));
+                    new XElement(Types + "String", JsonSerializer.Serialize(typeConfig, JsonOptions))));
+            return (el, configEl);
         }
 
-        return el;
+        return (el, null);
     }
 
     private static string ExportFieldDataTypeRef(string dataType)
@@ -298,21 +306,22 @@ public sealed class NodeSet2Exporter
             new XElement(Types + "References",
                 new XElement(Types + "Reference", new XAttribute("ReferenceType", "HasSuperType"), "i=29")));
 
-        var value = new XElement(Types + "Value");
+        // 公式 NodeSet2 の列挙は Definition/Field の Value 属性で表す（→ Issue #13）
+        var definition = new XElement(Types + "Definition", new XAttribute("Name", type.Name));
         foreach (var field in type.Fields)
         {
-            var fieldEl = new XElement(Types + "EnumField",
+            var fieldEl = new XElement(Types + "Field",
                 new XAttribute("Name", field.Name),
                 new XAttribute("Value", field.Value.ToString(CultureInfo.InvariantCulture)));
             if (field.DisplayName is not null)
             {
-                fieldEl.Add(new XAttribute("DisplayName", field.DisplayName));
+                fieldEl.Add(new XElement(Types + "DisplayName", field.DisplayName));
             }
 
-            value.Add(fieldEl);
+            definition.Add(fieldEl);
         }
 
-        el.Add(value);
+        el.Add(definition);
         return el;
     }
 
@@ -320,14 +329,14 @@ public sealed class NodeSet2Exporter
 
     private static XElement ExportLocalizedText(string name, LocalizedText text)
     {
-        if (string.IsNullOrEmpty(text.Locale))
+        // 公式 LocalizedText は simpleContent（テキスト + Locale 属性）。子要素 Locale/Text は非準拠（→ Issue #13）
+        var el = new XElement(Types + name, text.Text);
+        if (!string.IsNullOrEmpty(text.Locale))
         {
-            return new XElement(Types + name, text.Text);
+            el.Add(new XAttribute("Locale", text.Locale));
         }
 
-        return new XElement(Types + name,
-            new XElement(Ua + "Locale", text.Locale),
-            new XElement(Ua + "Text", text.Text));
+        return el;
     }
 
     private static string FormatBrowseName(QualifiedName name, AddressSpaceModel model)

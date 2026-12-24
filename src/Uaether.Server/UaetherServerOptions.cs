@@ -1,18 +1,24 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Uaether.Server;
 
 /// <summary>OPC UA サーバーの起動設定。</summary>
 public sealed class UaetherServerOptions
 {
     /// <summary>アプリケーション名。</summary>
+    [Required(ErrorMessage = "Uaether:Server:ApplicationName は必須です。")]
     public string ApplicationName { get; set; } = "uaether";
 
     /// <summary>アプリケーション URI。</summary>
+    [Required(ErrorMessage = "Uaether:Server:ApplicationUri は必須です。")]
     public string ApplicationUri { get; set; } = "urn:uaether:server";
 
     /// <summary>製品 URI。</summary>
+    [Required(ErrorMessage = "Uaether:Server:ProductUri は必須です。")]
     public string ProductUri { get; set; } = "urn:uaether:product";
 
     /// <summary>待ち受けアドレス。</summary>
+    [MinLength(1, ErrorMessage = "Uaether:Server:BaseAddresses は 1 つ以上必要です。")]
     public string[] BaseAddresses { get; set; } = ["opc.tcp://localhost:4840/uaether"];
 
     /// <summary>SecurityPolicy None のエンドポイントを公開するか。</summary>
@@ -25,6 +31,7 @@ public sealed class UaetherServerOptions
     public bool AutoAcceptUntrustedCertificates { get; set; }
 
     /// <summary>PKI ストアのルートディレクトリ。</summary>
+    [Required(ErrorMessage = "Uaether:Server:PkiRootPath は必須です。")]
     public string PkiRootPath { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "uaether", "pki");
 
@@ -32,6 +39,7 @@ public sealed class UaetherServerOptions
     public TimeSpan DefaultSamplingInterval { get; set; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>MonitoredItem 1 個あたりの通知キュー上限。未設定なら SDK 既定。</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Uaether:Server:MaxNotificationQueueSize は 1 以上で指定してください。")]
     public int? MaxNotificationQueueSize { get; set; }
 
     /// <summary>設定が有効か検証する。</summary>

@@ -144,4 +144,93 @@ public sealed class NodeIdMap
             _pathById.Remove(nodeId);
         }
     }
+
+    /// <summary>
+    /// 台帳の状態を永続化用のスナップショットへ書き出す（→ Issue #5 / §4.1.3）。
+    /// 自動採番の進み（<c>next_user_numeric_id</c>）も含めることで、
+    /// 再起動後に削除済み NodeId へ巻き戻らないようにする。
+    /// </summary>
+    /// <returns>JSON シリアライズ可能な状態。</returns>
+    public NodeIdMapState ExportState()
+    {
+        var state = new NodeIdMapState
+        {
+            NextUserNumericId = _nextUserNumericId,
+            NextManufacturerNamespaceIndex = _nextManufacturerNamespaceIndex,
+        };
+        foreach (var (browsePath, nodeId) in _idByPath)
+        {
+            state.Entries[browsePath] = nodeId.ToString();
+        }
+
+        foreach (var (uri, index) in _nsIndexByUri)
+        {
+            state.NamespaceIndexes[uri] = index;
+        }
+
+        return state;
+    }
+
+    /// <summary>
+    /// 永続化された状態を台帳へ復元する。既存エントリは上書きしない（冪等、→ §4.1.3）。
+    /// </summary>
+    /// <param name="state">復元する状態（null 時は何もしない）。</param>
+    public void ImportState(NodeIdMapState? state)
+    {
+        if (state is null)
+        {
+            return;
+        }
+
+        foreach (var (browsePath, nodeIdText) in state.Entries)
+        {
+            if (_idByPath.ContainsKey(browsePath) || !NodeId.TryParse(nodeIdText, out var nodeId))
+            {
+                continue;
+            }
+
+            _idByPath[browsePath] = nodeId;
+            _pathById[nodeId] = browsePath;
+        }
+
+        foreach (var (uri, index) in state.NamespaceIndexes)
+        {
+            _nsIndexByUri.TryAdd(uri, index);
+        }
+
+        // 採番進みは「保存値」と「台帳内の最大ユーザー ID」の大きい方へ進める（巻き戻り防止）
+        if (state.NextUserNumericId > _nextUserNumericId)
+        {
+            _nextUserNumericId = state.NextUserNumericId;
+        }
+
+        if (state.NextManufacturerNamespaceIndex > _nextManufacturerNamespaceIndex)
+        {
+            _nextManufacturerNamespaceIndex = state.NextManufacturerNamespaceIndex;
+        }
+    }
+}
+
+/// <summary>
+/// <see cref="NodeIdMap"/> の永続化状態（→ Issue #5）。JSON でファイルへ保存する。
+/// </summary>
+public sealed class NodeIdMapState
+{
+    /// <summary>スキーマ版。</summary>
+    public const int CurrentSchemaVersion = 1;
+
+    /// <summary>BrowsePath → NodeId 文字列表現（<c>ns=1;i=5000</c>）。</summary>
+    public Dictionary<string, string> Entries { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>名前空間 URI → インデックス（ns>=2、→ §4.1.3）。</summary>
+    public Dictionary<string, uint> NamespaceIndexes { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>次のユーザー自動採番 ID（削除済み ID を再利用しないための進み、→ §4.1.3）。</summary>
+    public uint NextUserNumericId { get; set; } = NodeIdRanges.UserFirst;
+
+    /// <summary>次のメーカー名前空間インデックス。</summary>
+    public uint NextManufacturerNamespaceIndex { get; set; } = NodeIdRanges.ManufacturerFirstNamespaceIndex;
+
+    /// <summary>スキーマ版。</summary>
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 }
