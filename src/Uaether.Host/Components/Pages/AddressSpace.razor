@@ -56,6 +56,72 @@
                 <button @onclick="ModifyAsync" disabled="@_busy">XML で置換</button>
             </div>
         }
+        <h3>ノード追加（@(string.IsNullOrEmpty(_selected) ? "ルート直下" : _selected) の子）</h3>
+        <div class="actions">
+            <label>型:
+                <select @bind="_addKind">
+                    <option value="ObjectNode">Object</option>
+                    <option value="VariableNode">Variable</option>
+                    <option value="MethodNode">Method</option>
+                </select>
+            </label>
+            <label>BrowseName: <input @bind="_addBrowseName" size="16" /></label>
+            <label>DisplayName: <input @bind="_addDisplayName" size="16" /></label>
+        </div>
+        @if (_addKind == "VariableNode")
+        {
+            <div class="actions">
+                <label>DataType:
+                    <select @bind="_addDataType">
+                        @foreach (var dt in DataTypes)
+                        {
+                            <option value="@dt">@dt</option>
+                        }
+                    </select>
+                </label>
+                <label>AccessLevel:
+                    <select @bind="_addAccessLevel">
+                        <option value="CurrentRead">CurrentRead</option>
+                        <option value="CurrentRead|CurrentWrite">CurrentRead|CurrentWrite</option>
+                    </select>
+                </label>
+            </div>
+            <div class="actions">
+                <label>DeviceId:
+                    <select @bind="_addDeviceId">
+                        <option value="">（割当なし）</option>
+                        @foreach (var d in _deviceIds)
+                        {
+                            <option value="@d">@d</option>
+                        }
+                    </select>
+                </label>
+                <label>Address: <input @bind="_addAddress" size="12" /></label>
+            </div>
+        }
+        else if (_addKind == "MethodNode")
+        {
+            <div class="actions">
+                <label>DeviceId:
+                    <select @bind="_addDeviceId">
+                        @foreach (var d in _deviceIds)
+                        {
+                            <option value="@d">@d</option>
+                        }
+                    </select>
+                </label>
+                <label>WriteTarget: <input @bind="_addAddress" size="12" /></label>
+                <label>WriteValue: <input @bind="_addWriteValue" size="12" /></label>
+            </div>
+        }
+        <div class="actions">
+            <button @onclick="AddAsync" disabled="@_busy">追加</button>
+            <span class="revision">NodeId: ns=1;i=@_nextNodeId</span>
+        </div>
+        @if (!string.IsNullOrEmpty(_addPreview))
+        {
+            <pre class="editor">@_addPreview</pre>
+        }
     </div>
 </div>
 
@@ -67,8 +133,19 @@
     private bool _cascade;
     private string _moveTarget = string.Empty;
     private string _fragment = string.Empty;
+    private string _addKind = "VariableNode";
+    private string _addBrowseName = string.Empty;
+    private string _addDisplayName = string.Empty;
+    private string _addDataType = "Double";
+    private string _addAccessLevel = "CurrentRead";
+    private string _addDeviceId = string.Empty;
+    private string _addAddress = string.Empty;
+    private string _addWriteValue = string.Empty;
+    private string _addPreview = string.Empty;
     private IReadOnlyList<string> _messages = [];
     private AddressSpaceModel _model = default!;
+
+    private static readonly string[] DataTypes = ["Boolean", "Int32", "Double", "String"];
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -192,6 +269,87 @@
                 new EditRequest(EditOperationKind.Modify, _revision, _selected, XmlFragment: _fragment),
                 CancellationToken.None);
             ShowEdit(result);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private IReadOnlyList<string> _deviceIds =>
+        Backend.GetDevices()
+            .Select(d => d.DeviceId)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToArray();
+
+    private int _nextNodeId
+    {
+        get
+        {
+            var max = 0;
+            foreach (var node in _model.Nodes)
+            {
+                var text = node.NodeId.ToString();
+                var idx = text.IndexOf("i=", StringComparison.Ordinal);
+                if (idx >= 0 && int.TryParse(text.AsSpan(idx + 2), out var value) && value > max)
+                {
+                    max = value;
+                }
+            }
+
+            return max + 1;
+        }
+    }
+
+    private string BuildAddFragment()
+    {
+        return AddFragmentBuilder.Build(new AddFragmentBuilder.AddNodeInput(
+            Enum.TryParse<AddFragmentBuilder.AddNodeKind>(_addKind, out var kind) ? kind : AddFragmentBuilder.AddNodeKind.VariableNode,
+            $"ns=1;i={_nextNodeId}",
+            $"1:{_addBrowseName.Trim()}",
+            string.IsNullOrWhiteSpace(_addDisplayName) ? _addBrowseName.Trim() : _addDisplayName.Trim(),
+            string.IsNullOrEmpty(_selected) ? null : _selected,
+            _addDataType,
+            _addAccessLevel,
+            _addDeviceId,
+            _addAddress,
+            _addWriteValue));
+    }
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_addBrowseName))
+        {
+            _messages = ["WARN: BrowseName を入力してください。"];
+            return;
+        }
+
+        if (_addKind == "MethodNode" && (string.IsNullOrEmpty(_addDeviceId) || string.IsNullOrWhiteSpace(_addAddress)))
+        {
+            _messages = ["WARN: Method には DeviceId と WriteTarget が必要です。"];
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var fragment = BuildAddFragment();
+            _addPreview = fragment;
+            var result = await Backend.ApplyEditAsync(
+                new EditRequest(
+                    EditOperationKind.Add,
+                    _revision,
+                    ParentNodeId: string.IsNullOrEmpty(_selected) ? null : _selected,
+                    XmlFragment: fragment),
+                CancellationToken.None);
+            ShowEdit(result);
+            if (result.Diagnostics.Count == 0)
+            {
+                _addBrowseName = string.Empty;
+                _addDisplayName = string.Empty;
+                _addAddress = string.Empty;
+                _addWriteValue = string.Empty;
+            }
         }
         finally
         {
