@@ -42,6 +42,15 @@ public sealed class UaetherServerOptions
     [Range(1, int.MaxValue, ErrorMessage = "Uaether:Server:MaxNotificationQueueSize は 1 以上で指定してください。")]
     public int? MaxNotificationQueueSize { get; set; }
 
+    /// <summary>Retain に保持するヒストリカルイベントの最大件数（→ DESIGN.md §8.4.3 / Issue #21）。</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Uaether:Server:EventRetainSize は 1 以上で指定してください。")]
+    public int EventRetainSize { get; set; } = 1000;
+
+    /// <summary>
+    /// ヒストリカルイベントの永続化 SQLite パス。未設定なら永続化しない（Retain のみ、→ §8.4.5 / Issue #21）。
+    /// </summary>
+    public string? EventHistoryPath { get; set; }
+
     /// <summary>設定が有効か検証する。</summary>
     public void Validate()
     {

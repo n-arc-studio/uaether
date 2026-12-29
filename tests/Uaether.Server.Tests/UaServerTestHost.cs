@@ -18,6 +18,7 @@ namespace Uaether.Server.Tests;
 internal sealed class UaServerTestHost : IAsyncDisposable
 {
     private readonly UaetherServerHost _serverHost;
+    private readonly UaetherNodeManagerFactory _nodeManagerFactory;
     private readonly string _pkiRoot;
     private ApplicationConfiguration? _clientConfiguration;
 
@@ -30,7 +31,9 @@ internal sealed class UaServerTestHost : IAsyncDisposable
         bool useSecurity = false,
         IAuditLogService? auditLog = null,
         IResourceGuard? resourceGuard = null,
-        IAuthorizationService? authorization = null)
+        IAuthorizationService? authorization = null,
+        IEventHistoryStore? eventHistory = null,
+        int eventRetainSize = 1000)
     {
         UseSecurity = useSecurity;
         Port = FreePort();
@@ -63,9 +66,15 @@ internal sealed class UaServerTestHost : IAsyncDisposable
             NullLogger.Instance,
             auditLog,
             resourceGuard,
-            authorization);
+            authorization,
+            eventHistory,
+            eventRetainSize);
+        _nodeManagerFactory = nodeManagerFactory;
         _serverHost = new UaetherServerHost(options, nodeManagerFactory, NullLogger.Instance, auditLog);
     }
+
+    /// <summary>uaether イベントの発行サービス（サーバー起動後、→ Issue #21）。</summary>
+    internal UaetherEventService? Events => _nodeManagerFactory?.Events;
 
     /// <summary>SignAndEncrypt で接続するか。</summary>
     internal bool UseSecurity { get; }

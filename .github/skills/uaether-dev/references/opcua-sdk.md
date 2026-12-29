@@ -113,6 +113,26 @@ new ApplicationConfiguration()
   NodeId / BrowseName はハードコードの ns=1 ではなく `NamespaceIndex` プロパティを使う
   （標準名前空間が ns=1 なのでカスタムは ns=2 になりがち）
 
+## Event / EventFilter / Alarm（Issue #21 で確定）
+
+- **イベント購読の属性は `Attributes.EventNotifier`（= 12）**。別 ID（38 など）だと
+  `CreateMonitoredItem` が `BadAttributeIdInvalid` を返す。`MasterNodeManager` 側は
+  `AttributeId != Attributes.EventNotifier` を `BadFilterNotAllowed` で弾く。
+- **`InstanceStateSnapshot` は `(NodeState)` 以外のコンストラクタを持つイベント状態で使えない**。
+  `BaseEventState.MemberwiseClone()` が `Activator.CreateInstance(GetType(), Parent)` を呼ぶため
+  値が転写されず、クライアントの `EventFields` がすべて `null` になる（通知自体は届くので
+  「届かない」と誤診しやすい）。→ 発行ごとに new する状態は**状態そのものを** `ReportEvent` / Retain する。
+  再利用する条件状態（Alarm）は Retain せず購読者へ直接報告する。
+- **履歴読み取りの対象にするには `EventNotifier |= EventNotifiers.HistoryRead` が必要**。
+  `SubscribeToEvents` だけだと `CustomNodeManager2.HistoryRead` がノードを無視する。
+- **`BaseEventState` の標準プロパティ（EventId / EventType / SourceNode / Time / Severity / Message）は
+  `Initialize(context, source, severity, message)` で生成される**。履歴から再構築した状態へ
+  `state.EventId.Value = ...` すると `NullReferenceException`。先に `Initialize` すること。
+- **`ReadEventDetails.Filter.WhereClause` は null になり得る**（WhereClause なしで送信される）。
+  `Filter.Validate` は通るので、評価前に null チェックが必要。
+- **`AlarmLimits` を持つ Variable は MonitoredItem が無くてもドライバ購読を張る**
+  （限界逸脱はサーバー側で常時検知するため §8.4.2 の例外）。張らないとイベントが発行されない。
+
 ## 参照
 
 - 実装: `src/Uaether.Server/`（`UaetherNodeManager.cs` / `UaetherServerHost.cs`）

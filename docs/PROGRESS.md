@@ -1,6 +1,6 @@
 # uaether 実装進捗
 
-最終更新: 2026-12-24（Issue #32 権限モデル / 秘密情報 / 証明書 完了）
+最終更新: 2026-12-29（Issue #21 Event / EventFilter / Retain / Alarm & Condition / ヒストリカルイベント 実装）
 
 Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/` 配下の個別ファイルに記載する。
 設計の根拠は [DESIGN.md](DESIGN.md)、ライセンス方針は [LICENSE_POLICY.md](../LICENSE_POLICY.md)。
@@ -21,12 +21,13 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 | D6 | appsettings の設定スキーマ | ✅ 完了（JSON Schema + 起動時検証） | [progress/D6-appsettings-schema.md](progress/D6-appsettings-schema.md) |
 | D7 | エンドツーエンド統合テスト | ✅ 完了（Phase 1 出口条件、コア + 横断 5 シナリオ） | [progress/D7-integration-test.md](progress/D7-integration-test.md) |
 | E | 軽微な技術的残課題（ライセンスチェック） | ✅ 完了 | [progress/E-misc.md](progress/E-misc.md) |
+| 21 | Event 型 / EventFilter / Retain / Alarm & Condition / ヒストリカルイベント（Phase 4 先行実装） | 🟡 実装・テスト済み（ConditionRefresh / 履歴ページングは残課題） | [progress/21-events.md](progress/21-events.md) |
 
 ## 検証状態
 
 - TFM: net10.0（LTS）へ更新済み（`Directory.Build.props` 一元化 / CI `10.0.x`）
 - ビルド: `dotnet build uaether.slnx` 警告 0・エラー 0
-- テスト: 387 件成功（Core 100 / Audit 14 / Drivers 47 / AddressSpace 66 / Server 73 / Transforms 5 / Host 49 / Integration 5 / Security 28）。
+- テスト: 392 件成功（Core 100 / Audit 14 / Drivers 47 / AddressSpace 66 / Server 78 / Transforms 5 / Host 49 / Integration 5 / Security 28）。
   Integration の 5 件は `Uaether.IntegrationTests`（→ Issue #14 / #47 / #49 / #52）で、
   コアシナリオ 1 件（Modbus TCP スレーブ値変化 → UA MonitoredItem で受信）と横断 4 件
   （Method 方式 A / ApplyEdit Add→Undo / Outbound Clamp Reject / デバイス切断→Bad 品質）。
@@ -34,7 +35,7 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
   Audit の 14 件は `Uaether.Audit.Tests`（→ Issue #3）で、SQLite 追記／検索、SHA-256 ハッシュチェーンの
   検証と改ざん検知、Purge の保護種別、秘匿値マスキングを検証する。
   AddressSpace の 66 件には NodeSet2 エクスポート／ロードと糖衣⇄NodeSet2 往復テスト 5 件（`Trait("Category","NodeSet2")`、→ Issue #18 / #1）、型ノード検証 8 件（→ Issue #1）、公式 `UANodeSet.xsd` との整合検証 3 件（`Trait("Category","Schema")`、→ Issue #13）を含む。
-  Server.Tests の 73 件には `MonitoredItemIntegrationTests` 8 件、`TypeNodeIntegrationTests` 6 件、`CustomTypeNodeIntegrationTests` 7 件、`AuditIntegrationTests` 1 件、`BackpressureIntegrationTests` 2 件（→ Issue #28、Critical で `Bad_ServerTooBusy` 拒否 / Warning で Sampling 間引き）、`AuthorizationIntegrationTests` 4 件（→ Issue #32、匿名 Read のみの Write/Method が `BadUserAccessDenied`、Read+Write+Call で Good）を含む。
+  Server.Tests の 78 件には `MonitoredItemIntegrationTests` 8 件、`TypeNodeIntegrationTests` 6 件、`CustomTypeNodeIntegrationTests` 7 件、`AuditIntegrationTests` 1 件、`BackpressureIntegrationTests` 2 件（→ Issue #28、Critical で `Bad_ServerTooBusy` 拒否 / Warning で Sampling 間引き）、`AuthorizationIntegrationTests` 4 件（→ Issue #32、匿名 Read のみの Write/Method が `BadUserAccessDenied`、Read+Write+Call で Good）、`EventIntegrationTests` 5 件（→ Issue #21、EventFilter 受信 / `OfType` 絞り込み / Retain 再配信 / `AlarmLimits` 逸脱の条件イベント / `Events = true` 履歴読み取り）を含む。
   Security の 28 件は `Uaether.Security.Tests`（→ Issue #32）で、PBKDF2 ハッシュのラウンドトリップと定数時間検証、認可サービス（Admin 全権 / Read のみは Write 拒否 / 匿名フォールバック）、AES-GCM 秘密保護（平文非混入・鍵欠落 fail-fast）、秘密ストアのマスク表示、証明書信頼ストアの承認フローを検証する。
   Host.Tests の 49 件には `ResourceMonitorTests` 6 件・`MetricsRendererTests` 2 件（→ Issue #28、水位判定と Prometheus ゲージ出力）を含む。
   Host.Tests の 41 件には gRPC 残課題（→ Issue #9 / #10 / #11）の `GrpcErrorMapperTests`・`CallProgressTrackerTests`・`ImportTests`、NodeIdMap 永続化の再起動シミュレーション 3 件（→ Issue #5）、設定検証 6 件（→ Issue #12）、監査ログ出力 4 件（→ Issue #3）を含む。
@@ -66,7 +67,7 @@ DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 
 | Phase 2 | 変換エディタ / パイプラインフォーム編集 | #7 |
 | Phase 2 | 多言語基盤（i18n / RTL / UA SupportedLocales） | #33 |
 | Phase 3 | プロトコル拡充（S7comm / MC / FINS / EtherNet-IP / RTU+IBus / UA Client） | #25 |
-| Phase 4 | Event 型 / EventFilter / Retain / Alarm & Condition | #21 |
+| Phase 4 | Event 型 / EventFilter / Retain / Alarm & Condition | #21（🟡 実装・テスト済み、ConditionRefresh / 履歴ページング残課題） |
 | Phase 4 | IHistoryStore（SQLite）+ HistoryRead | #22 |
 | Phase 4 | コンパニオンモデル対応（§4.7） | #23 |
 | Phase 4 | FileNode / IFileTransferDriver | #24 |
@@ -113,7 +114,13 @@ DESIGN.md §15 の Phase に対応する Issue 番号（#18 以降は DESIGN.md 
 6. **#14** 統合テスト（Phase 1 出口条件）→ ✅ 完了（#47 / #49 / #52、2026-12-24）
 
 → **Phase 1 の出口条件を達成**（#6 / #14 クローズ）。Phase 1 後片付け（#5 / #12 / #13 / #15 / #17）も完了（2026-12-24）。
-次は Phase 2（#34 Godot PoC ゲート）または横断残課題（#6 Web UI / #3 監査ログ / #16 TLS）。
+
+7. **#21** Event 型 / EventFilter / Retain / Alarm & Condition / ヒストリカルイベント（Phase 4 先行実装）
+   → 🟡 実装・テスト済み（2026-12-29、[progress/21-events.md](progress/21-events.md)）。
+   残課題は ConditionRefresh / 履歴の ContinuationPoint ページング / アラームの Ack。
+
+次は Phase 2（#34 Godot PoC ゲート）または横断残課題（#6 Web UI / #16 TLS）、
+または #21 の残課題（ConditionRefresh / 履歴ページング）。
 
 **Web UI（React SPA）移行トラック**（2026-12-24 起票 #53〜#92、要求一覧 `docs/UIUX.md`）:
 Phase A の #54（REST/SignalR）→ #55 / #56（認証）が移行の前提。なお #57〜#63（安全・即効）は現行 Blazor でも先行実装可能。

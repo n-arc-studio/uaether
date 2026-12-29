@@ -45,6 +45,11 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     private readonly IAuthorizationService? _authorization;
     private readonly IServerInternal _server;
     private readonly ConcurrentDictionary<UaNodeId, VariableBinding> _bindings = [];
+    private readonly IEventHistoryStore? _eventHistory;
+    private readonly int _eventRetainSize;
+    private readonly ConcurrentDictionary<UaNodeId, AlarmMonitor> _alarmMonitors = [];
+    private BaseObjectState? _eventNotifier;
+    private UaetherEventService? _eventService;
 
     /// <summary>ノードマネージャーを作成する。</summary>
     /// <param name="server">OPC UA サーバー。</param>
@@ -56,6 +61,8 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     /// <param name="auditLog">監査ログサービス。null の場合 DB 記録は行わない（→ Issue #3）。</param>
     /// <param name="resourceGuard">リソース保護。null の場合 Backpressure を行わない（→ Issue #28）。</param>
     /// <param name="authorization">認可サービス。null の場合 権限チェックを行わない（→ Issue #32）。</param>
+    /// <param name="eventHistory">ヒストリカルイベントの永続化ストア。null の場合永続化しない（→ Issue #21）。</param>
+    /// <param name="eventRetainSize">Retain に保持する最大件数（→ §8.4.3 既定 1000、Issue #21）。</param>
     public UaetherNodeManager(
         IServerInternal server,
         ApplicationConfiguration configuration,
@@ -65,13 +72,16 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         ILogger logger,
         IAuditLogService? auditLog = null,
         IResourceGuard? resourceGuard = null,
-        IAuthorizationService? authorization = null)
+        IAuthorizationService? authorization = null,
+        IEventHistoryStore? eventHistory = null,
+        int eventRetainSize = 1000)
         : base(server, configuration, GetNamespaceUris(model))
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(devices);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(samplingInterval, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThan(eventRetainSize, 1);
 
         _model = model;
         _devices = devices;
@@ -81,7 +91,12 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         _resourceGuard = resourceGuard;
         _authorization = authorization;
         _server = server;
+        _eventHistory = eventHistory;
+        _eventRetainSize = eventRetainSize;
     }
+
+    /// <summary>uaether イベントの発行サービス（アドレス空間生成後に利用可能、→ Issue #21）。</summary>
+    public UaetherEventService? Events => _eventService;
 
     /// <summary>アクティブなセッション数（診断用、→ Issue #28）。</summary>
     public int ActiveSessionCount
@@ -138,6 +153,7 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     {
         var states = new Dictionary<Uaether.Core.NodeId, NodeState>();
         CreateCustomTypeNodes(externalReferences);
+        CreateEventInfrastructure(externalReferences);
 
         var entries = _model.Nodes.ToDictionary(node => node.NodeId);
         var pending = entries.Values.ToList();
@@ -188,6 +204,8 @@ public sealed class UaetherNodeManager : CustomNodeManager2
                 pending.Remove(entry);
             }
         }
+
+        CreateAlarmMonitors(states);
 
         foreach (var state in states.Values)
         {
@@ -443,6 +461,324 @@ public sealed class UaetherNodeManager : CustomNodeManager2
     /// NodeSet2 の UAVariableType を作るには具象化が必要（→ Issue #1、スパイクで実証済み）。
     /// </summary>
     private sealed class UaetherVariableTypeState : BaseVariableTypeState;
+
+    /// <summary>
+    /// uaether イベント型ノード（<c>BaseEventType</c> のサブタイプ）とイベント通知子、
+    /// <see cref="UaetherEventService"/> をアドレス空間へ登録する（→ DESIGN.md §8.4.3 / Issue #21）。
+    /// </summary>
+    private void CreateEventInfrastructure(IDictionary<UaNodeId, IList<IReference>> externalReferences)
+    {
+        var ns = GetSdkNamespaceIndex(_model.Namespaces.GetUri(UaetherTypeNodeIds.ModelNamespaceIndex)
+            ?? throw new InvalidOperationException("型宣言の名前空間が未登録です"));
+
+        // イベント型ノードを型テーブルに登録（→ EventFilter の IsTypeOf / OfTypeId が解決できる）。
+        foreach (var typeName in UaetherEventTypes.All)
+        {
+            var typeState = new BaseObjectTypeState
+            {
+                NodeId = new UaNodeId(UaetherEventTypes.TypeIdString(typeName), ns),
+                BrowseName = new Opc.Ua.QualifiedName(typeName, ns),
+                DisplayName = new Opc.Ua.LocalizedText(typeName),
+                SymbolicName = typeName,
+                SuperTypeId = ObjectTypeIds.BaseEventType,
+            };
+            WireCustomSupertype(typeState, externalReferences);
+            AddPredefinedNode(SystemContext, typeState);
+            AddTypesToTypeTree(typeState);
+        }
+
+        // イベント通知子。クライアントはここ（または Server）を購読してイベントを受け取る（→ §8.4.3）。
+        var notifier = new FolderState(null)
+        {
+            NodeId = new UaNodeId("uaether:Events", ns),
+            BrowseName = new Opc.Ua.QualifiedName("Events", ns),
+            DisplayName = new Opc.Ua.LocalizedText("Events"),
+            SymbolicName = "Events",
+            TypeDefinitionId = ObjectTypeIds.FolderType,
+            // HistoryRead も併記することで、SDK がヒストリカルイベント読み取りの対象ノードとして認識する
+            // （→ CustomNodeManager2.HistoryRead は EventNotifier & HistoryRead のノードのみ nodesToProcess へ入れる）
+            EventNotifier = EventNotifiers.SubscribeToEvents | EventNotifiers.HistoryRead,
+        };
+        AddRootReference(externalReferences, notifier);
+        AddPredefinedNode(SystemContext, notifier);
+        AddRootNotifier(notifier);
+        _eventNotifier = notifier;
+
+        _eventService = new UaetherEventService(notifier, SystemContext, ns, _eventHistory, _eventRetainSize, _logger);
+    }
+
+    /// <summary>
+    /// <see cref="NodeEntry.AlarmLimits"/> を持つ Variable に対して <see cref="NonExclusiveLevelAlarmState"/> を
+    /// 生成し、通知子に接続する（→ DESIGN.md §8.4.4 / Issue #21）。値変化は <see cref="EvaluateAlarms"/> で評価する。
+    /// </summary>
+    private void CreateAlarmMonitors(Dictionary<Uaether.Core.NodeId, NodeState> states)
+    {
+        if (_eventNotifier is null)
+        {
+            return;
+        }
+
+        var ns = GetSdkNamespaceIndex(_model.Namespaces.GetUri(UaetherTypeNodeIds.ModelNamespaceIndex)
+            ?? throw new InvalidOperationException("型宣言の名前空間が未登録です"));
+
+        foreach (var entry in _model.Nodes)
+        {
+            if (!entry.IsVariable || entry.AlarmLimits is null)
+            {
+                continue;
+            }
+
+            if (!states.TryGetValue(entry.NodeId, out var state) || state is not BaseDataVariableState variable)
+            {
+                continue;
+            }
+
+            var alarm = new NonExclusiveLevelAlarmState(_eventNotifier);
+            var alarmNodeId = new UaNodeId($"{variable.NodeId}.Alarm", ns);
+            alarm.Create(SystemContext, alarmNodeId, new Opc.Ua.QualifiedName("Alarm", ns), new Opc.Ua.LocalizedText("Alarm"), true);
+            alarm.AutoReportStateChanges = false;
+            ApplyAlarmLimits(alarm, entry.AlarmLimits);
+
+            _eventNotifier.AddChild(alarm);
+            variable.AddReference(ReferenceTypeIds.HasCondition, false, new ExpandedNodeId(alarmNodeId));
+            AddPredefinedNode(SystemContext, alarm);
+
+            _alarmMonitors[variable.NodeId] = new AlarmMonitor(variable, alarm, entry.AlarmLimits);
+
+            // アラーム限界を持つ Variable は、MonitoredItem が無くても値を追う必要がある
+            // （→ 限界逸脱はサーバー側で常時検知する。§8.4.4）。
+            if (_bindings.TryGetValue(variable.NodeId, out var alarmBinding))
+            {
+                EnsureDriverSubscription(alarmBinding);
+            }
+        }
+    }
+
+    /// <summary>宣言されたアラーム限界を条件状態の限界プロパティへ反映する。</summary>
+    private static void ApplyAlarmLimits(NonExclusiveLevelAlarmState alarm, AlarmLimitsDeclaration limits)
+    {
+        if (limits.CriticalLow is { } lowLow)
+        {
+            alarm.LowLowLimit ??= new PropertyState<double>(alarm);
+            alarm.LowLowLimit.Value = lowLow;
+        }
+
+        if (limits.Low is { } low)
+        {
+            alarm.LowLimit ??= new PropertyState<double>(alarm);
+            alarm.LowLimit.Value = low;
+        }
+
+        if (limits.High is { } high)
+        {
+            alarm.HighLimit ??= new PropertyState<double>(alarm);
+            alarm.HighLimit.Value = high;
+        }
+
+        if (limits.CriticalHigh is { } criticalHigh)
+        {
+            alarm.HighHighLimit ??= new PropertyState<double>(alarm);
+            alarm.HighHighLimit.Value = criticalHigh;
+        }
+    }
+
+    /// <summary>
+    /// Variable の値変化を受けてアラーム限界を評価し、状態が変化した条件を購読者へ報告する（→ Issue #21）。
+    /// </summary>
+    private void EvaluateAlarms(BaseDataVariableState variable)
+    {
+        if (!_alarmMonitors.TryGetValue(variable.NodeId, out var monitor) ||
+            _eventNotifier is null ||
+            variable.Value is not double value)
+        {
+            return;
+        }
+
+        var limits = monitor.Limits;
+        var active = (limits.CriticalLow.HasValue && value < limits.CriticalLow.Value) ||
+            (limits.Low.HasValue && value < limits.Low.Value) ||
+            (limits.High.HasValue && value > limits.High.Value) ||
+            (limits.CriticalHigh.HasValue && value > limits.CriticalHigh.Value);
+        var severity = (limits.CriticalHigh.HasValue && value > limits.CriticalHigh.Value) ||
+            (limits.CriticalLow.HasValue && value < limits.CriticalLow.Value)
+            ? EventSeverity.High
+            : EventSeverity.Medium;
+        var message = active
+            ? $"{variable.BrowseName.Name} がアラーム限界を逸脱しました (value={value})"
+            : $"{variable.BrowseName.Name} は正常範囲に戻りました (value={value})";
+
+        if (active == monitor.IsActive && severity == monitor.LastSeverity)
+        {
+            return;
+        }
+
+        monitor.IsActive = active;
+        monitor.LastSeverity = severity;
+
+        var alarm = monitor.Alarm;
+        alarm.SetActiveState(SystemContext, active);
+        alarm.SetSeverity(SystemContext, severity);
+        alarm.Message.Value = new Opc.Ua.LocalizedText(message);
+        alarm.Time.Value = DateTime.UtcNow;
+        alarm.ReceiveTime.Value = alarm.Time.Value;
+        alarm.ClearChangeMasks(SystemContext, true);
+
+        // 条件状態は再利用するインスタンスのため Retain には入れず、購読者へ直接報告する
+        // （InstanceStateSnapshot は BaseEventState.MemberwiseClone 経由で値が転写されない）。
+        _eventNotifier.ReportEvent(SystemContext, alarm);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <c>Events = true</c> の履歴読み取り。永続化ストアから時間範囲内のイベントを読み出し、
+    /// EventFilter の WhereClause を適用して SelectClauses に従いフィールド化して返す（→ DESIGN.md §8.4.5 / Issue #21）。
+    /// </remarks>
+    protected override void HistoryReadEvents(
+        ServerSystemContext context,
+        ReadEventDetails details,
+        TimestampsToReturn timestampsToReturn,
+        IList<HistoryReadValueId> nodesToRead,
+        IList<HistoryReadResult> results,
+        IList<ServiceResult> errors,
+        List<NodeHandle> nodesToProcess,
+        IDictionary<UaNodeId, NodeState> cache)
+    {
+        if (_eventHistory is null)
+        {
+            foreach (var handle in nodesToProcess)
+            {
+                errors[handle.Index] = StatusCodes.BadHistoryOperationUnsupported;
+            }
+
+            return;
+        }
+
+        var filterContext = new FilterContext(Server.NamespaceUris, Server.TypeTree, context, Server.Telemetry);
+        var from = details.StartTime == DateTime.MinValue ? (DateTime?)null : details.StartTime;
+        var to = details.EndTime == DateTime.MinValue ? (DateTime?)null : details.EndTime;
+        var limit = details.NumValuesPerNode == 0 ? int.MaxValue : (int)details.NumValuesPerNode;
+
+        IReadOnlyList<EventHistoryRecord> records;
+        try
+        {
+            records = _eventHistory.QueryAsync(from, to, limit, descending: false, CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or ObjectDisposedException)
+        {
+            foreach (var handle in nodesToProcess)
+            {
+                errors[handle.Index] = new ServiceResult(exception);
+            }
+
+            return;
+        }
+
+        var whereClause = details.Filter.WhereClause;
+        foreach (var handle in nodesToProcess)
+        {
+            var fieldLists = new List<HistoryEventFieldList>();
+            foreach (var record in records)
+            {
+                var state = ReconstructEventState(record);
+                if (whereClause is not null && !whereClause.Evaluate(filterContext, state))
+                {
+                    continue;
+                }
+
+                var fieldList = new HistoryEventFieldList();
+                foreach (var clause in details.Filter.SelectClauses)
+                {
+                    var value = state.GetAttributeValue(
+                        filterContext,
+                        clause.TypeDefinitionId,
+                        clause.BrowsePath,
+                        clause.AttributeId,
+                        clause.ParsedIndexRange);
+                    fieldList.EventFields.Add(new Variant(value));
+                }
+
+                fieldLists.Add(fieldList);
+            }
+
+            // 単一ノードの履歴として全フィールドリストを 1 つの ExtensionObject にまとめる。
+            // 複数イベントは 1 レコードにまとめられないため、ContinuationPoint なしでは先頭のみ返す
+            // （→ MVP 範囲。詳細ページングは Issue #21 の既知の簡略化）。
+            if (fieldLists.Count > 0)
+            {
+                results[handle.Index].HistoryData = new ExtensionObject(fieldLists[0]);
+            }
+
+            errors[handle.Index] = ServiceResult.Good;
+        }
+    }
+
+    /// <summary>永続化レコードからイベント状態を再構築する（→ 履歴読み取り用、Issue #21）。</summary>
+    private UaetherEventState ReconstructEventState(EventHistoryRecord record)
+    {
+        var ns = GetSdkNamespaceIndex(_model.Namespaces.GetUri(UaetherTypeNodeIds.ModelNamespaceIndex)
+            ?? throw new InvalidOperationException("型宣言の名前空間が未登録です"));
+        var eventId = Convert.FromHexString(record.EventId);
+
+        UaetherEventState state = record.TypeName switch
+        {
+            UaetherEventTypes.DeviceAlarm => new UaetherDeviceAlarmState(ns),
+            UaetherEventTypes.CommunicationError => new UaetherCommunicationErrorState(ns),
+            UaetherEventTypes.StateChange => new UaetherStateChangeState(ns),
+            UaetherEventTypes.ConfigurationChange => new UaetherConfigurationChangeState(ns),
+            _ => throw new InvalidOperationException($"未知のイベント型です: {record.TypeName}"),
+        };
+
+        // BaseEventState の標準プロパティ（EventId / Severity / Message 等）は
+        // Initialize で生成されるため、先に初期化してから永続化値で上書きする。
+        state.Initialize(
+            SystemContext,
+            _eventNotifier!,
+            (EventSeverity)Math.Clamp(record.Severity, 1, 1000),
+            new Opc.Ua.LocalizedText(record.Message ?? string.Empty));
+
+        state.EventId.Value = eventId;
+        state.Time.Value = record.Time;
+        state.ReceiveTime.Value = record.Time;
+        if (record.SourceNodeId is not null && UaNodeId.TryParse(record.SourceNodeId, out var sourceNodeId))
+        {
+            state.SourceNode.Value = sourceNodeId;
+        }
+
+        if (record.Properties is { Length: > 0 } json)
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            switch (state)
+            {
+                case UaetherCommunicationErrorState comm:
+                    comm.DeviceId.Value = GetString(root, "DeviceId");
+                    if (root.TryGetProperty("LastSuccessTime", out var lst))
+                    {
+                        comm.LastSuccessTime.Value = lst.GetDateTime();
+                    }
+
+                    break;
+                case UaetherStateChangeState change:
+                    change.OldState.Value = GetInt32(root, "OldState");
+                    change.NewState.Value = GetInt32(root, "NewState");
+                    break;
+                case UaetherConfigurationChangeState config:
+                    config.Editor.Value = GetString(root, "Editor");
+                    config.DiffSummary.Value = GetString(root, "DiffSummary");
+                    break;
+            }
+        }
+
+        return state;
+    }
+
+    private static string GetString(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) ? value.GetString() ?? string.Empty : string.Empty;
+
+    private static int GetInt32(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.TryGetInt32(out var result) ? result : 0;
 
     private void InitializeMethod(MethodState method, NodeEntry entry)
     {
@@ -722,6 +1058,26 @@ public sealed class UaetherNodeManager : CustomNodeManager2
             {
                 binding.ActiveMonitoredItemCount++;
                 EnsureDriverSubscription(binding);
+            }
+        }
+
+        // Retain キャッシュの再配信（→ DESIGN.md §8.4.3「後から購読したクライアントへ直近のイベントを届ける」）。
+        // QueueEvent は各項目の EventFilter を適用するため、未一致のイベントは配信されない。
+        if (_eventService is { } eventService)
+        {
+            var retained = eventService.RetainedEvents;
+            if (retained.Count > 0)
+            {
+                foreach (var item in monitoredItems)
+                {
+                    if (item is IEventMonitoredItem eventItem)
+                    {
+                        foreach (var e in retained)
+                        {
+                            eventItem.QueueEvent(e);
+                        }
+                    }
+                }
             }
         }
     }
@@ -1143,6 +1499,9 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         {
             monitoredNode.OnMonitoredNodeChanged(SystemContext, binding.Variable, NodeStateChangeMasks.Value);
         }
+
+        // アラーム限界の評価（→ Issue #21）。値が変わったたびに条件状態を更新し、状態変化を購読者へ報告する。
+        EvaluateAlarms(binding.Variable);
     }
 
     /// <inheritdoc />
@@ -1432,6 +1791,22 @@ public sealed class UaetherNodeManager : CustomNodeManager2
         public readonly string? WriteValue = writeValue;
         public readonly string? DataType = dataType;
     }
+
+    /// <summary>
+    /// Variable のアラーム限界と対応する条件状態を束ねる（→ Issue #21）。
+    /// 前回評価時のアクティブ状態 / 深刻度を保持し、状態変化時のみ報告する。
+    /// </summary>
+    private sealed class AlarmMonitor(
+        BaseDataVariableState variable,
+        NonExclusiveLevelAlarmState alarm,
+        AlarmLimitsDeclaration limits)
+    {
+        public readonly BaseDataVariableState Variable = variable;
+        public readonly NonExclusiveLevelAlarmState Alarm = alarm;
+        public readonly AlarmLimitsDeclaration Limits = limits;
+        public bool IsActive;
+        public EventSeverity LastSeverity;
+    }
 }
 
 /// <summary>UaetherNodeManager を OPC UA サーバーへ登録するファクトリ。</summary>
@@ -1444,6 +1819,8 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
     private readonly IAuditLogService? _auditLog;
     private readonly IResourceGuard? _resourceGuard;
     private readonly IAuthorizationService? _authorization;
+    private readonly IEventHistoryStore? _eventHistory;
+    private readonly int _eventRetainSize;
     private readonly StringCollection _namespaceUris;
 
     /// <summary>ノードマネージャーファクトリを作成する。</summary>
@@ -1454,6 +1831,8 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
     /// <param name="auditLog">監査ログサービス。null の場合 DB 記録は行わない（→ Issue #3）。</param>
     /// <param name="resourceGuard">リソース保護。null の場合 Backpressure を行わない（→ Issue #28）。</param>
     /// <param name="authorization">認可サービス。null の場合 権限チェックを行わない（→ Issue #32）。</param>
+    /// <param name="eventHistory">ヒストリカルイベントの永続化ストア。null の場合永続化しない（→ Issue #21）。</param>
+    /// <param name="eventRetainSize">Retain に保持する最大件数（→ §8.4.3 既定 1000、Issue #21）。</param>
     public UaetherNodeManagerFactory(
         AddressSpaceModel model,
         IDeviceRegistry devices,
@@ -1461,7 +1840,9 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
         ILogger logger,
         IAuditLogService? auditLog = null,
         IResourceGuard? resourceGuard = null,
-        IAuthorizationService? authorization = null)
+        IAuthorizationService? authorization = null,
+        IEventHistoryStore? eventHistory = null,
+        int eventRetainSize = 1000)
     {
         _model = model;
         _devices = devices;
@@ -1470,6 +1851,8 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
         _auditLog = auditLog;
         _resourceGuard = resourceGuard;
         _authorization = authorization;
+        _eventHistory = eventHistory;
+        _eventRetainSize = eventRetainSize;
         _model.Namespaces.Register("urn:uaether:config");
         _namespaceUris = [];
         for (uint index = 1; index < _model.Namespaces.Count; index++)
@@ -1487,6 +1870,9 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
     /// <summary>アクティブなセッション数（診断用、ノードマネージャー未生成時は 0、→ Issue #28）。</summary>
     public int ActiveSessionCount => NodeManager?.ActiveSessionCount ?? 0;
 
+    /// <summary>uaether イベントの発行サービス（ノードマネージャー生成後、→ Issue #21）。</summary>
+    public UaetherEventService? Events => NodeManager?.Events;
+
     /// <inheritdoc />
     public StringCollection NamespacesUris => _namespaceUris;
 
@@ -1502,7 +1888,9 @@ public sealed class UaetherNodeManagerFactory : INodeManagerFactory
             _logger,
             _auditLog,
             _resourceGuard,
-            _authorization);
+            _authorization,
+            _eventHistory,
+            _eventRetainSize);
         return NodeManager;
     }
 

@@ -145,6 +145,7 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
     private IReadOnlyList<IDriver> _drivers = [];
     private UaetherServerHost? _serverHost;
     private UaetherNodeManagerFactory? _nodeManagerFactory;
+    private SqliteEventHistoryStore? _eventHistoryStore;
     private readonly IResourceGuard? _resourceGuard;
     private readonly Uaether.Security.IAuthorizationService? _authorization;
     private int _revision;
@@ -975,6 +976,9 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             _serverHost = null;
         }
 
+        _eventHistoryStore?.Dispose();
+        _eventHistoryStore = null;
+
         foreach (var driver in _drivers)
         {
             await driver.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
@@ -993,6 +997,11 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             serverOptions.BaseAddresses = ["opc.tcp://localhost:4840/uaether"];
         }
 
+        var eventHistory = serverOptions.EventHistoryPath is { } historyPath
+            ? new SqliteEventHistoryStore(historyPath)
+            : null;
+        _eventHistoryStore = eventHistory;
+
         var nodeManagerFactory = new UaetherNodeManagerFactory(
             model,
             _registry,
@@ -1000,7 +1009,9 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             _loggerFactory.CreateLogger<UaetherNodeManager>(),
             _auditLog,
             _resourceGuard,
-            _authorization);
+            _authorization,
+            eventHistory,
+            serverOptions.EventRetainSize);
         var host = new UaetherServerHost(
             serverOptions,
             nodeManagerFactory,
