@@ -234,6 +234,8 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       UAETHER_UPDATE_SIGNING_KEY: ${{ secrets.UAETHER_UPDATE_SIGNING_KEY }}
+      # `gh release create` は Actions 内で GH_TOKEN を要求する（未設定だと exit 4 で落ちる）
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
