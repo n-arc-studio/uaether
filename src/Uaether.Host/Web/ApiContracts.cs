@@ -184,6 +184,22 @@ public static class ApiContracts
     /// <param name="Values">更新された値。</param>
     public sealed record ValuesChangedEvent(IReadOnlyList<LiveValueDto> Values);
 
+    /// <summary>ログインリクエスト（→ Issue #55 / AU1）。</summary>
+    /// <param name="Username">ユーザー ID。</param>
+    /// <param name="Password">平文パスワード（HTTPS 前提、サーバー側でハッシュ検証）。</param>
+    public sealed record LoginRequest(string? Username, string? Password);
+
+    /// <summary>ログイン中のユーザー情報（→ AU6 のロール別表示制御）。</summary>
+    /// <param name="UserId">ユーザー ID。</param>
+    /// <param name="DisplayName">表示名。</param>
+    /// <param name="Permissions">権限型名（<c>Read</c> / <c>Write</c> / <c>Admin</c> 等）。</param>
+    public sealed record CurrentUserDto(string UserId, string DisplayName, IReadOnlyList<string> Permissions);
+
+    /// <summary>認証状態（→ Issue #56 の初回セットアップ判定）。</summary>
+    /// <param name="AuthRequired">認証が強制されているか（ユーザー 1 名以上）。</param>
+    /// <param name="NeedsSetup">初期管理者の作成が必要か（ユーザー 0 名）。</param>
+    public sealed record AuthStatusDto(bool AuthRequired, bool NeedsSetup);
+
     /// <summary>アドレス空間変更プッシュ（SignalR <c>AddressSpaceChanged</c>）。</summary>
     /// <param name="Revision">新リビジョン。</param>
     public sealed record AddressSpaceChangedEvent(int Revision);

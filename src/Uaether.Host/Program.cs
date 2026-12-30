@@ -114,16 +114,26 @@ builder.Services.AddSignalR();
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<BackendPushBridge>();
 
+// Web UI 認証（→ Issue #55 / §9.8）。ユーザー 1 名以上の宣言で REST / SignalR は認証必須になる
+// （初回管理者作成フローは Issue #56）。SignalR も同一 Cookie で保護する（→ AU3）。
+var webAuthOptions = builder.Configuration.GetSection("Uaether:WebAuth").Get<WebAuthOptions>() ?? new WebAuthOptions();
+builder.Services.AddUaetherWebAuth(webAuthOptions);
+
 var app = builder.Build();
 
 app.UseStaticFiles();
 app.UseAntiforgery();
 
+// 認証（→ Issue #55）。ユーザー 0 名のあいだはポリシーが匿名を通す（→ Issue #56 で管理者作成後に締める）。
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 // REST/JSON API + SignalR Hub（→ Issue #54）。Blazor 画面は当面そのまま残し、SPA はこの API を使う。
+app.MapUaetherAuthApi();
 app.MapUaetherRestApi();
-app.MapHub<UaetherHub>("/hubs/uaether");
+app.MapHub<UaetherHub>("/hubs/uaether").RequireAuthorization();
 app.MapOpenApi();
 
 // バックエンド → SignalR の中継（アプリ終了時に解除する）
