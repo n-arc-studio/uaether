@@ -200,6 +200,12 @@ public static class ApiContracts
     /// <param name="NeedsSetup">初期管理者の作成が必要か（ユーザー 0 名）。</param>
     public sealed record AuthStatusDto(bool AuthRequired, bool NeedsSetup);
 
+    /// <summary>初期管理者作成リクエスト（→ Issue #56 / AU5）。</summary>
+    /// <param name="Username">ユーザー ID（3 文字以上）。</param>
+    /// <param name="Password">平文パスワード（10 文字以上、サーバー側でハッシュ保存）。</param>
+    /// <param name="DisplayName">表示名（省略時はユーザー ID）。</param>
+    public sealed record SetupRequest(string? Username, string? Password, string? DisplayName);
+
     /// <summary>アドレス空間変更プッシュ（SignalR <c>AddressSpaceChanged</c>）。</summary>
     /// <param name="Revision">新リビジョン。</param>
     public sealed record AddressSpaceChangedEvent(int Revision);

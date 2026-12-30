@@ -11,19 +11,35 @@ namespace Uaether.Host.Web;
 public sealed class UserAuthenticator(
     SecurityOptions securityOptions,
     IPasswordHasher hasher,
-    IAuthorizationService authorization)
+    IAuthorizationService authorization,
+    FileUserStore userStore)
 {
+    /// <summary>設定宣言 + 実行時作成（<see cref="FileUserStore"/>、→ Issue #56）の全ユーザー。</summary>
+    public IReadOnlyList<SecurityOptions.UserConfig> AllUsers
+    {
+        get
+        {
+            var stored = userStore.Load();
+            if (stored.Count == 0)
+            {
+                return securityOptions.Users;
+            }
+
+            return [.. securityOptions.Users, .. stored];
+        }
+    }
+
     /// <summary>宣言済みユーザー数（0 なら初期セットアップ前、→ Issue #56）。</summary>
     /// <param name="options">設定（呼び出し側の解決済み設定を使う）。</param>
     /// <returns>ユーザー数。</returns>
-    public int UserCount(WebAuthOptions options) => securityOptions.Users.Count;
+    public int UserCount(WebAuthOptions options) => AllUsers.Count;
 
     /// <summary>
     /// 認証を強制するか。ユーザー 1 名以上で強制（→ §9.8 / Issue #56 完了まで 0 名は設定完了前として通す）。
     /// </summary>
     /// <param name="options">設定。</param>
     /// <returns>認証必須なら <see langword="true"/>。</returns>
-    public bool IsAuthEnforced(WebAuthOptions options) => securityOptions.Users.Count > 0;
+    public bool IsAuthEnforced(WebAuthOptions options) => AllUsers.Count > 0;
 
     /// <summary>資格情報を検証する。</summary>
     /// <param name="username">ユーザー ID。</param>
@@ -38,7 +54,7 @@ public sealed class UserAuthenticator(
             return Task.FromResult(AuthOutcome.InvalidCredentials);
         }
 
-        var user = securityOptions.Users.FirstOrDefault(u =>
+        var user = AllUsers.FirstOrDefault(u =>
             string.Equals(u.Id, username, StringComparison.OrdinalIgnoreCase));
         if (user is null || user.PasswordHash.Length == 0)
         {
@@ -55,7 +71,7 @@ public sealed class UserAuthenticator(
     /// <returns>認可済みのprincipal。</returns>
     public ClaimsPrincipal BuildClaims(string username, string sessionId)
     {
-        var user = securityOptions.Users.FirstOrDefault(u =>
+        var user = AllUsers.FirstOrDefault(u =>
             string.Equals(u.Id, username, StringComparison.OrdinalIgnoreCase));
         var identity = new ClaimsIdentity(
         [

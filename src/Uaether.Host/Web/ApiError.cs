@@ -80,7 +80,7 @@ public static class ApiError
         "NODE_NOT_FOUND" or "DEVICE_NOT_FOUND" or "REQUEST_NOT_FOUND" => StatusCodes.Status404NotFound,
         "PARSE_ERROR" or "EDIT_ERROR" or "VALIDATION_ERROR" or "CSV_PARSE_ERROR" or "CSV_COLUMN_MAPPING"
             => StatusCodes.Status400BadRequest,
-        "FLEET_NOT_SUPPORTED" or "EDIT_NOT_SUPPORTED" or "CSV_REQUIRES_SUGAR"
+        "FLEET_NOT_SUPPORTED" or "EDIT_NOT_SUPPORTED" or "CSV_REQUIRES_SUGAR" or "SETUP_COMPLETED"
             => StatusCodes.Status412PreconditionFailed,
         "PERMISSION_DENIED" => StatusCodes.Status403Forbidden,
         "UNAUTHORIZED" => StatusCodes.Status401Unauthorized,

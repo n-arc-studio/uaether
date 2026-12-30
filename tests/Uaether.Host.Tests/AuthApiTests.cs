@@ -70,7 +70,9 @@ public sealed class AuthApiTests : IAsyncLifetime, IDisposable
                 new Role { Id = "operator", Permissions = new HashSet<PermissionType> { PermissionType.Read, PermissionType.Write } },
             ]));
         builder.Services.AddSingleton<IAuditLogService>(_audit);
-        builder.Services.AddUaetherWebAuth(options);
+        builder.Services.AddUaetherWebAuth(
+            options,
+            Path.Combine(Path.GetTempPath(), $"uaether-test-users-{Guid.NewGuid():N}.json"));
 
         _app = builder.Build();
         _app.UseAuthentication();
