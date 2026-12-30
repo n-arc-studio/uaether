@@ -151,6 +151,41 @@ foreach ($f in $badGlobalization) {
     $violations.Add([pscustomobject]@{ Package = $f.FullName; License = "InvariantGlobalization=true"; Matched = "policy" })
 }
 
+# npm 依存（React SPA、→ Issue #53 / B3）。package-lock.json の packages エントリの
+# license フィールド（SPDX 識別子）を同じ許容 / 禁止一覧で検証する。
+$npmLock = Join-Path $PSScriptRoot ".." web spa package-lock.json
+if (Test-Path $npmLock) {
+    # package-lock はキループが大きい上、名前空間付きパッケージでキー名が衝突しうるためハッシュテーブルで読む
+    $lock = Get-Content $npmLock -Raw | ConvertFrom-Json -AsHashtable
+    foreach ($path in $lock['packages'].Keys) {
+        if ([string]::IsNullOrEmpty($path)) { continue }   # ルートエントリ（アプリ自体）は除外
+        $name = Split-Path ($path -replace '/', [IO.Path]::DirectorySeparatorChar) -Leaf
+        $lic = [string]$lock['packages'][$path]['license']
+        if ([string]::IsNullOrWhiteSpace($lic)) {
+            $unknown.Add([pscustomobject]@{ Package = "npm:$name"; License = "(不明)" })
+            continue
+        }
+
+        $forbiddenHit = $null
+        foreach ($f in $Forbidden) {
+            if ($lic -like "*LGPL*") { continue }
+            if ($lic -like "*$f*") { $forbiddenHit = $f; break }
+        }
+        if ($forbiddenHit) {
+            $violations.Add([pscustomobject]@{ Package = "npm:$name"; License = $lic; Matched = $forbiddenHit })
+            continue
+        }
+
+        $allowedHit = $false
+        foreach ($a in $Allowed) {
+            if ($lic -like "*$a*") { $allowedHit = $true; break }
+        }
+        if (-not $allowedHit) {
+            $unknown.Add([pscustomobject]@{ Package = "npm:$name"; License = $lic })
+        }
+    }
+}
+
 if ($unknown.Count -gt 0) {
     Write-Host "`n=== 要確認（許容一覧にないライセンス）===" -ForegroundColor Yellow
     $unknown | Format-Table -AutoSize | Out-String | Write-Host
@@ -164,4 +199,4 @@ if ($violations.Count -gt 0) {
     exit 1
 }
 
-Write-Host "`nライセンスチェック合格（$($packages.Count) 依存）" -ForegroundColor Green
+Write-Host "`nライセンスチェック合格（$($packages.Count) 依存 + npm）" -ForegroundColor Green

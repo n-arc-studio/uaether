@@ -24,6 +24,7 @@ web/**/bin/
 web/**/obj/
 web/**/node_modules/
 web/**/wwwroot/dist/
+src/Uaether.Host/wwwroot/spa/
 
 # IDE
 .idea/

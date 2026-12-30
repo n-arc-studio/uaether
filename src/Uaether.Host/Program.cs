@@ -130,6 +130,32 @@ app.UseAuthorization();
 
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
+// React SPA（→ Issue #53 / B3）。Vite 出力は wwwroot/spa。Development の静的資産マニフェスト
+// （Blazor 由来）と干渉するため、明示的なエンドポイントで配信する（存在すればファイル、
+// なければ index.html = ディープリンク用フォールバック）。
+var spaRoot = Path.Combine(app.Environment.ContentRootPath, "wwwroot", "spa");
+app.Map("/spa", () => SpaIndex(spaRoot));
+app.Map("/spa/{**path}", (string path) =>
+{
+    var candidate = Path.GetFullPath(Path.Combine(spaRoot, path));
+    if (candidate.StartsWith(Path.GetFullPath(spaRoot), StringComparison.Ordinal) && File.Exists(candidate))
+    {
+        var contentType = Path.GetExtension(candidate) switch
+        {
+            ".js" => "text/javascript",
+            ".css" => "text/css",
+            ".svg" => "image/svg+xml",
+            ".json" => "application/json",
+            _ => "application/octet-stream",
+        };
+        return Results.File(File.ReadAllBytes(candidate), contentType);
+    }
+
+    return SpaIndex(spaRoot);
+});
+static IResult SpaIndex(string root) =>
+    Results.Content(File.ReadAllText(Path.Combine(root, "index.html")), "text/html; charset=utf-8");
+
 // REST/JSON API + SignalR Hub（→ Issue #54）。Blazor 画面は当面そのまま残し、SPA はこの API を使う。
 app.MapUaetherAuthApi();
 app.MapUaetherRestApi();
