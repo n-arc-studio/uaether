@@ -1,6 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, AUDIT_ACTIONS, type AuditFilter, type AuditRecordDto, type DeviceDto } from './api';
+import {
+  api, AUDIT_ACTIONS,
+  type AddressSpaceDiffDto, type AuditFilter, type AuditRecordDto, type DeviceDto,
+} from './api';
 import { useLoad } from './useLoad';
 import { useToast } from './toast';
 import { EmptyState, ErrorState, SeverityBadge, SkeletonRows } from './ui';
@@ -271,6 +274,165 @@ export function AuditPage() {
           </table>
         )}
       {rows.length > 0 && <div className="toolbar"><button onClick={() => void loadMore()}>さらに読み込む</button></div>}
+    </>
+  );
+}
+
+/** アドレス空間エディタ（→ Issue #63 / UIUX.md §7 A4・A12・A13）。 */
+export function AddressSpacePage() {
+  const { push } = useToast();
+  const { data, loading, error, reload } = useLoad(() => api.addressSpace());
+  const [draft, setDraft] = useState<string>();
+  const [diff, setDiff] = useState<AddressSpaceDiffDto>();
+  const [busy, setBusy] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(false);
+  const canUndo = data?.canUndo ?? false;
+  const canRedo = data?.canRedo ?? false;
+
+  // ドラフト確定（リビジョン変更時だけエディタへ反映）
+  useEffect(() => {
+    if (data) { setDraft(data.xml); }
+  }, [data?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const dirty = draft !== undefined && data !== undefined && draft !== data.xml;
+
+  // 未保存バッジ / ERROR ブロック / 差分プレビュー：入力を 400ms デバウンスしてサーバーへ
+  useEffect(() => {
+    if (!dirty) { setDiff(undefined); return; }
+    const timer = window.setTimeout(() => {
+      api.addressSpaceDiff(draft as string).then(setDiff, () => setDiff(undefined));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [dirty ? (draft ?? '') : null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const errors = useMemo(
+    () => (dirty ? diff?.diagnostics ?? [] : data?.diagnostics ?? []).filter((d) => d.severity === 'error'),
+    [dirty, diff, data]);
+
+  const reloadAll = useCallback(() => {
+    reload();
+    setApplyOpen(false);
+  }, [reload]);
+
+  const apply = async () => {
+    setBusy(true);
+    try {
+      await api.importXml(draft as string);
+      push('success', `適用しました（rev ${data?.revision} → ${data ? data.revision + 1 : '?'}）。`);
+      reloadAll();
+    } catch (err) {
+      push('error', `適用に失敗しました: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const undoRedo = async (kind: 'undo' | 'redo') => {
+    setBusy(true);
+    try {
+      const res = kind === 'undo' ? await api.undo() : await api.redo();
+      push('success', `${kind === 'undo' ? '取り消しました' : 'やり直しました'}（rev ${res.revision}）。`);
+      reloadAll();
+    } catch (err) {
+      push('error', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // A12: Ctrl+Z / Ctrl+Y（CanUndo / CanRedo と連動）。XML エディタ内の入力では
+  // テキスト編集のネイティブ Undo に譲る（編集内容を壊さない）。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) { return; }
+      const key = e.key.toLowerCase();
+      const editing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(
+        (document.activeElement?.tagName ?? ''));
+      if (key === 'z' && !editing && canUndo) { e.preventDefault(); void undoRedo('undo'); }
+      if (key === 'y' && !editing && canRedo) { e.preventDefault(); void undoRedo('redo'); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canUndo, canRedo]);
+
+  if (loading) { return <SkeletonRows rows={8} cols={2} />; }
+  if (error) { return <ErrorState error={error} onRetry={reload} />; }
+  if (!data) { return <EmptyState title="アドレス空間を読み込めません" />; }
+
+  return (
+    <>
+      <div className="toolbar">
+        <button onClick={reloadAll} disabled={busy}>リセット</button>
+        <button onClick={() => setApplyOpen(true)} disabled={busy || !dirty || errors.length > 0}>適用</button>
+        <button onClick={() => void undoRedo('undo')} disabled={busy || !canUndo}>Undo (Ctrl+Z)</button>
+        <button onClick={() => void undoRedo('redo')} disabled={busy || !canRedo}>Redo (Ctrl+Y)</button>
+        <span className="muted">rev {data.revision}</span>
+        {dirty && (
+          <span className="badge badge-warn" role="status">
+            未保存の変更 {diff ? diff.affectedNodes : '…'}
+          </span>
+        )}
+        {errors.length > 0 && (
+          <span className="badge badge-bad" role="alert">ERROR {errors.length}</span>
+        )}
+      </div>
+
+      <textarea
+        className="editor"
+        rows={20}
+        value={draft ?? ''}
+        onChange={(e) => setDraft(e.target.value)}
+        aria-label="糖衣 XML エディタ"
+        spellCheck={false}
+      />
+
+      {applyOpen && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="アドレス空間の適用"
+          onClick={(e) => { if (e.target === e.currentTarget) { setApplyOpen(false); } }}>
+          <div className="modal">
+            <div className="modal-head">アドレス空間の適用</div>
+            <div className="modal-body">
+              {dirty
+                ? <p>未保存の変更 <b>{diff?.affectedNodes ?? '…'}</b> 件を適用します（rev {data.revision} → {data.revision + 1}）。</p>
+                : <p>未保存の変更はありません。</p>}
+              {diff && (
+                <p className="muted">
+                  影響ノード: {diff.addedNodes + diff.modifiedNodes + diff.removedNodes}
+                  （追加 {diff.addedNodes} / 変更 {diff.modifiedNodes} / 削除 {diff.removedNodes}）
+                  ・ 変換段 {diff.stagesBefore} → {diff.stagesAfter}
+                </p>
+              )}
+              {errors.length > 0 && (
+                <div className="modal-errors">
+                  <b>ERROR が存在するため適用できません。</b>
+                  <ul>
+                    {errors.map((d, i) => (
+                      <li key={i} className="mono">{d.code}: {d.message}{d.path ? ` (${d.path})` : ''}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {diff?.unifiedDiff && (
+                <pre className="diff">
+                  <div className="muted">rev {data.revision} → {data.revision + 1}（適用前プレビュー）</div>
+                  {diff.unifiedDiff.split('\n').map((line, i) => (
+                    <div key={i} className={
+                      line.startsWith('+') ? 'diff-add'
+                        : line.startsWith('-') ? 'diff-del'
+                          : line.startsWith('@@') ? 'diff-hunk' : undefined}>{line || ' '}</div>
+                  ))}
+                </pre>
+              )}
+            </div>
+            <div className="modal-foot">
+              <button onClick={() => setApplyOpen(false)}>閉じる</button>
+              <button className="primary" onClick={() => void apply()}
+                disabled={busy || !dirty || errors.length > 0}>適用</button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

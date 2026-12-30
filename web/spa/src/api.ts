@@ -79,6 +79,42 @@ export const AUDIT_ACTIONS = [
   'CertificateTrust', 'Security', 'HistoryUpdate', 'Event',
 ] as const;
 
+export interface AddressSpaceDto {
+  revision: number;
+  xml: string;
+  diagnostics: DiagnosticDto[];
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+/** 適用前プレビュー（→ Issue #63 / UIUX.md §7 A4）。 */
+export interface AddressSpaceDiffDto {
+  revision: number;
+  unifiedDiff: string;
+  addedNodes: number;
+  modifiedNodes: number;
+  removedNodes: number;
+  affectedNodes: number;
+  stagesBefore: number;
+  stagesAfter: number;
+  diagnostics: DiagnosticDto[];
+}
+
+export interface ImportResultDto {
+  revision: number;
+  added: number;
+  modified: number;
+  skipped: number;
+  diagnostics: DiagnosticDto[];
+}
+
+export interface EditResponseDto {
+  revision: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  diagnostics: DiagnosticDto[];
+}
+
 export const api = {
   diagnostics: () => request<DiagnosticsDto>('/diagnostics'),
   devices: () => request<DeviceDto[]>('/devices'),
@@ -91,6 +127,15 @@ export const api = {
     request<DeviceDto[]>(`/devices/${encodeURIComponent(id)}/disconnect`, { method: 'POST' }),
   authStatus: () => request<AuthStatusDto>('/auth/status'),
   me: () => request<CurrentUserDto>('/auth/me'),
+  addressSpace: () => request<AddressSpaceDto>('/address-space'),
+  /** ドラフトと現リビジョンの適用前プレビュー（unified diff + サマリ、→ Issue #63 / A4）。 */
+  addressSpaceDiff: (xml: string) =>
+    request<AddressSpaceDiffDto>('/address-space/diff', { method: 'POST', body: JSON.stringify({ xml }) }),
+  /** 糖衣 XML をアドレス空間へ適用（rev +1・Undo 可）。 */
+  importXml: (content: string) =>
+    request<ImportResultDto>('/import-xml', { method: 'POST', body: JSON.stringify({ content, dryRun: false }) }),
+  undo: () => request<EditResponseDto>('/undo', { method: 'POST' }),
+  redo: () => request<EditResponseDto>('/redo', { method: 'POST' }),
   audit: (filter: AuditFilter) => {
     const q = new URLSearchParams();
     for (const [key, value] of Object.entries(filter)) {
