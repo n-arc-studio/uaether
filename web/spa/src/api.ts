@@ -10,7 +10,7 @@ export interface DiagnosticsDto {
 export interface DeviceDto { deviceId: string; protocol: string; displayName: string; state: string; nodeCount: number }
 export interface NodeDto {
   nodeId: string; browseName: string; displayName: string; nodeClass: string; parentNodeId?: string | null;
-  dataType?: string | null; accessLevel: string; deviceId?: string | null; unit?: string | null;
+  dataType?: string | null; accessLevel: string; valueRank: number; deviceId?: string | null; unit?: string | null;
 }
 export interface LiveNodesDto { revision: number; nodes: NodeDto[] }
 export interface LiveValueDto {
@@ -115,6 +115,17 @@ export interface EditResponseDto {
   diagnostics: DiagnosticDto[];
 }
 
+/** ノード属性の部分更新ボディ（null のフィールドは変更なし、→ Issue #64 / A1）。 */
+export interface NodeAttributesBody {
+  expectedRevision: number;
+  browseName?: string | null;
+  displayName?: string | null;
+  nodeClass?: string | null;
+  dataType?: string | null;
+  accessLevel?: string | null;
+  valueRank?: number | null;
+}
+
 export const api = {
   diagnostics: () => request<DiagnosticsDto>('/diagnostics'),
   devices: () => request<DeviceDto[]>('/devices'),
@@ -131,6 +142,9 @@ export const api = {
   /** ドラフトと現リビジョンの適用前プレビュー（unified diff + サマリ、→ Issue #63 / A4）。 */
   addressSpaceDiff: (xml: string) =>
     request<AddressSpaceDiffDto>('/address-space/diff', { method: 'POST', body: JSON.stringify({ xml }) }),
+  /** ノード属性の部分更新（DriverMapping など子要素は保持・楽観的ロック、→ Issue #64 / A1）。 */
+  updateNodeAttributes: (nodeId: string, body: NodeAttributesBody) =>
+    request<EditResponseDto>(`/nodes/${encodeURIComponent(nodeId)}/attributes`, { method: 'PATCH', body: JSON.stringify(body) }),
   /** 糖衣 XML をアドレス空間へ適用（rev +1・Undo 可）。 */
   importXml: (content: string) =>
     request<ImportResultDto>('/import-xml', { method: 'POST', body: JSON.stringify({ content, dryRun: false }) }),

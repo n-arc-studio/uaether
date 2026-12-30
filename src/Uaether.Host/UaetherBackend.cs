@@ -57,6 +57,9 @@ public enum EditOperationKind
     /// <summary>既存ノードを置換する。</summary>
     Modify,
 
+    /// <summary>既存ノードの属性のみ部分更新する（子要素は保持、→ Issue #64 / A1）。</summary>
+    ModifyAttributes,
+
     /// <summary>ノードを削除する。</summary>
     Remove,
 
@@ -71,13 +74,15 @@ public enum EditOperationKind
 /// <param name="ParentNodeId">Add の親 / Move の新親。</param>
 /// <param name="XmlFragment">Add / Modify の糖衣 XML 断片。</param>
 /// <param name="Cascade">Remove で子も cascade 削除するか。</param>
+/// <param name="Attributes">ModifyAttributes の属性セット（糖衣 XML の属性名 → 値。値が空のキーは属性を削除、→ Issue #64 / A1）。</param>
 public sealed record EditRequest(
     EditOperationKind Kind,
     int ExpectedRevision,
     string? NodeId = null,
     string? ParentNodeId = null,
     string? XmlFragment = null,
-    bool Cascade = false);
+    bool Cascade = false,
+    IReadOnlyDictionary<string, string?>? Attributes = null);
 
 /// <summary>ApplyEdit の結果。</summary>
 /// <param name="Revision">適用後のリビジョン（失敗時は現リビジョン）。</param>
@@ -598,6 +603,29 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
                 }
 
                 existing.ReplaceWith(XElement.Parse(request.XmlFragment));
+                break;
+            }
+
+            case EditOperationKind.ModifyAttributes:
+            {
+                var existing = FindNodeElement(nodes, ns, request.NodeId);
+                if (request.Attributes is null or { Count: 0 })
+                {
+                    throw new InvalidOperationException("ModifyAttributes には Attributes が必要です。");
+                }
+
+                foreach (var (name, value) in request.Attributes)
+                {
+                    if (string.IsNullOrEmpty(value))
+                    {
+                        existing.Attributes().FirstOrDefault(a => a.Name.LocalName == name)?.Remove();
+                    }
+                    else
+                    {
+                        existing.SetAttributeValue(name, value);
+                    }
+                }
+
                 break;
             }
 

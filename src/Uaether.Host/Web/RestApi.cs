@@ -89,6 +89,13 @@ public static class RestApi
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status409Conflict);
 
+        api.MapPatch("/nodes/{nodeId}/attributes", UpdateNodeAttributesAsync)
+            .WithName("UpdateNodeAttributes")
+            .WithSummary("ノード属性を部分更新する（DriverMapping など子要素は保持・楽観的ロック、→ Issue #64 / A1）")
+            .Produces<ApiContracts.EditResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status409Conflict);
+
         api.MapPost("/undo", UndoAsync)
             .WithName("UndoEdit")
             .WithSummary("直前の編集を取り消す（→ Issue #6）")
@@ -279,6 +286,63 @@ public static class RestApi
 
         var result = await backend.ApplyEditAsync(
             new EditRequest(kind, body.ExpectedRevision, body.NodeId, body.ParentNodeId, body.XmlFragment, body.Cascade),
+            cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
+
+        return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.EditResponse(
+            result.Revision, backend.CanUndo, backend.CanRedo, diagnostics)));
+    }
+
+    /// <summary>ノード属性を部分更新する（DriverMapping / Transform など子要素は保持、→ Issue #64 / A1）。</summary>
+    private static async Task<IResult> UpdateNodeAttributesAsync(
+        UaetherBackend backend,
+        string nodeId,
+        ApiContracts.NodeAttributesRequest body,
+        System.Security.Claims.ClaimsPrincipal user,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId))
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", "nodeId は必須です。");
+        }
+
+        var attributes = new Dictionary<string, string?>();
+        if (body.BrowseName is not null)
+        {
+            attributes["BrowseName"] = body.BrowseName;
+        }
+
+        if (body.DisplayName is not null)
+        {
+            attributes["DisplayName"] = body.DisplayName;
+        }
+
+        if (body.NodeClass is not null)
+        {
+            attributes["NodeClass"] = body.NodeClass;
+        }
+
+        if (body.DataType is not null)
+        {
+            attributes["DataType"] = body.DataType;
+        }
+
+        if (body.AccessLevel is not null)
+        {
+            attributes["AccessLevel"] = body.AccessLevel;
+        }
+
+        if (body.ValueRank is not null)
+        {
+            attributes["ValueRank"] = body.ValueRank.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (attributes.Count == 0)
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", "更新する属性がありません。");
+        }
+
+        var result = await backend.ApplyEditAsync(
+            new EditRequest(EditOperationKind.ModifyAttributes, body.ExpectedRevision, nodeId, Attributes: attributes),
             cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
 
         return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.EditResponse(

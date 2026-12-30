@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   api, AUDIT_ACTIONS,
   type AddressSpaceDiffDto, type AuditFilter, type AuditRecordDto, type DeviceDto,
+  type NodeAttributesBody, type NodeDto, type LiveValueDto,
 } from './api';
 import { useLoad } from './useLoad';
 import { useToast } from './toast';
@@ -289,6 +290,107 @@ export function AddressSpacePage() {
   const canUndo = data?.canUndo ?? false;
   const canRedo = data?.canRedo ?? false;
 
+  // ── A1 / A11: ノードツリー + 属性フォーム + ライブプレビュー（→ Issue #64、DESIGN.md §5.1）──
+  const [params, setParams] = useSearchParams();
+  const selected = params.get('node') ?? '';
+  const liveNodes = useLoad(() => api.liveNodes(), [data?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sel = useMemo(
+    () => (liveNodes.data?.nodes ?? []).find((n) => n.nodeId === selected) ?? null,
+    [liveNodes.data, selected],
+  );
+
+  const [form, setForm] = useState<NodeForm | null>(null);
+  useEffect(() => {
+    setForm(sel ? seedForm(sel) : null);
+    // サーバー由来の属性が変わった時だけフォームを再シードする
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, sel?.browseName, sel?.displayName, sel?.nodeClass, sel?.dataType, sel?.accessLevel, sel?.valueRank]);
+
+  const tree = useMemo(() => buildTree(liveNodes.data?.nodes ?? []), [liveNodes.data]);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const rows = useMemo(() => flattenTree(tree, collapsed), [tree, collapsed]);
+
+  // 品質ドット + ライブプレビュー（2 秒ポーリング。LivePage と同様 SignalR へ差し替え予定）
+  const varKey = useMemo(
+    () => (liveNodes.data?.nodes ?? [])
+      .filter((n) => n.nodeClass === 'variable').map((n) => n.nodeId).slice(0, 200).join('|'),
+    [liveNodes.data],
+  );
+  const [quality, setQuality] = useState<Record<string, string>>({});
+  const [preview, setPreview] = useState<LiveValueDto | null>(null);
+  const [history, setHistory] = useState<number[]>([]);
+  useEffect(() => {
+    const ids = varKey.length > 0 ? varKey.split('|') : [];
+    if (selected.length > 0 && !ids.includes(selected)) { ids.push(selected); }
+    if (ids.length === 0) { return; }
+    let alive = true;
+    const tick = () => {
+      api.values(ids).then((fresh) => {
+        if (!alive) { return; }
+        const map: Record<string, string> = {};
+        for (const v of fresh) { map[v.nodeId] = v.severity; }
+        setQuality(map);
+        const cur = fresh.find((v) => v.nodeId === selected);
+        if (cur) {
+          setPreview(cur);
+          const num = typeof cur.value === 'number' ? cur.value : Number(cur.value);
+          if (Number.isFinite(num)) { setHistory((h) => [...h, num].slice(-60)); }
+        }
+      }, () => undefined);
+    };
+    tick();
+    const timer = window.setInterval(tick, 2000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [varKey, selected]);
+
+  const selectNode = (nodeId: string) => {
+    const next = new URLSearchParams(params);
+    if (nodeId === selected) { next.delete('node'); } else { next.set('node', nodeId); }
+    setParams(next, { replace: true });
+    setHistory([]);
+    setPreview(null);
+  };
+
+  const toggleCollapse = (nodeId: string) => setCollapsed((s) => {
+    const next = new Set(s);
+    if (next.has(nodeId)) { next.delete(nodeId); } else { next.add(nodeId); }
+    return next;
+  });
+
+  const formDirty = sel !== null && form !== null && (
+    form.browseName !== sel.browseName
+    || form.displayName !== sel.displayName
+    || form.nodeClass !== sel.nodeClass
+    || form.dataType !== (sel.dataType ?? '')
+    || form.valueRank !== sel.valueRank
+    || joinAccess(form) !== normalizeAccess(sel.accessLevel));
+
+  const toggleFlag = (flag: string) => setForm((f) => (f ? {
+    ...f,
+    access: f.access.includes(flag) ? f.access.filter((a) => a !== flag) : [...f.access, flag],
+  } : f));
+
+  const applyAttributes = async () => {
+    if (!sel || !form || !data) { return; }
+    setBusy(true);
+    try {
+      const body: NodeAttributesBody = { expectedRevision: data.revision };
+      if (form.browseName !== sel.browseName) { body.browseName = form.browseName; }
+      if (form.displayName !== sel.displayName) { body.displayName = form.displayName; }
+      if (form.nodeClass !== sel.nodeClass) { body.nodeClass = CAP_NODE_CLASS[form.nodeClass] ?? form.nodeClass; }
+      if (form.dataType !== (sel.dataType ?? '')) { body.dataType = form.dataType; }
+      if (joinAccess(form) !== normalizeAccess(sel.accessLevel)) { body.accessLevel = joinAccess(form); }
+      if (form.valueRank !== sel.valueRank) { body.valueRank = form.valueRank; }
+      const res = await api.updateNodeAttributes(sel.nodeId, body);
+      push('success', `属性を適用しました（${sel.displayName}: rev ${res.revision}、Undo 可）。`);
+      reloadAll();
+    } catch (err) {
+      push('error', `属性の適用に失敗しました: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // ドラフト確定（リビジョン変更時だけエディタへ反映）
   useEffect(() => {
     if (data) { setDraft(data.xml); }
@@ -378,6 +480,100 @@ export function AddressSpacePage() {
         )}
       </div>
 
+      <div className="as-grid">
+        <section className="as-panel">
+          <div className="panel-head">ノードツリー<span className="muted">（品質ドット = ライブ品質）</span></div>
+          {liveNodes.loading && <div className="tree"><SkeletonRows rows={6} cols={1} /></div>}
+          {!liveNodes.loading && (
+            <div className="tree" role="tree" aria-label="ノードツリー">
+              {rows.map(({ n, depth, kids }) => (
+                <div key={n.nodeId}
+                  className={`tree-row${n.nodeId === selected ? ' sel' : ''}`}
+                  style={{ paddingLeft: `${6 + depth * 16}px` }}
+                  onClick={() => selectNode(n.nodeId)}
+                  role="treeitem" aria-selected={n.nodeId === selected}>
+                  <button className="tree-tw" aria-label={collapsed.has(n.nodeId) ? '展開' : '折りたたむ'}
+                    onClick={(e) => { e.stopPropagation(); if (kids > 0) { toggleCollapse(n.nodeId); } }}>
+                    {kids > 0 ? (collapsed.has(n.nodeId) ? '▸' : '▾') : ''}
+                  </button>
+                  {n.nodeClass === 'variable'
+                    ? (
+                      <span className={`dot ${quality[n.nodeId] ? `dot-${quality[n.nodeId]}` : 'dot-none'}`}
+                        title={`品質: ${quality[n.nodeId] ?? '無データ'}`} aria-label={`品質: ${quality[n.nodeId] ?? '無データ'}`} />
+                    )
+                    : <span className="tree-ico">{n.nodeClass === 'method' ? '⚡' : '📁'}</span>}
+                  <span className="tree-nm">{n.displayName}</span>
+                  <span className="tree-cls">{n.nodeClass}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="as-panel">
+          <div className="panel-head">
+            ノード詳細
+            {sel && <span className="mono">— {sel.nodeId}（{sel.browseName}）</span>}
+          </div>
+          {!sel && <EmptyState title="ノードが選択されていません" hint="ツリーでノードを選ぶと属性を編集できます。" />}
+          {sel && form && (
+            <div className="panel-body">
+              <div className="detail-grid">
+                <div className="field"><label htmlFor="nd-bn">BrowseName</label>
+                  <input id="nd-bn" value={form.browseName} onChange={(e) => setForm({ ...form, browseName: e.target.value })} /></div>
+                <div className="field"><label htmlFor="nd-dn">DisplayName</label>
+                  <input id="nd-dn" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} /></div>
+                <div className="field"><label htmlFor="nd-nc">NodeClass</label>
+                  <select id="nd-nc" value={form.nodeClass} onChange={(e) => setForm({ ...form, nodeClass: e.target.value })}>
+                    <option value="variable">Variable</option>
+                    <option value="object">Object</option>
+                    <option value="method">Method</option>
+                  </select></div>
+                <div className="field"><label htmlFor="nd-dt">DataType</label>
+                  <select id="nd-dt" value={form.dataType} onChange={(e) => setForm({ ...form, dataType: e.target.value })}>
+                    <option value="">—</option>
+                    {DATA_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                    {form.dataType !== '' && !DATA_TYPES.includes(form.dataType) && <option value={form.dataType}>{form.dataType}（カスタム）</option>}
+                  </select></div>
+                <div className="field"><span className="field-label">AccessLevel</span>
+                  <span className="checks">
+                    <label><input type="checkbox" checked={form.access.includes('CurrentRead')} onChange={() => toggleFlag('CurrentRead')} /> 読取</label>
+                    <label><input type="checkbox" checked={form.access.includes('CurrentWrite')} onChange={() => toggleFlag('CurrentWrite')} /> 書込</label>
+                    {form.access.filter((a) => a !== 'CurrentRead' && a !== 'CurrentWrite').length > 0 && (
+                      <span className="muted">{form.access.filter((a) => a !== 'CurrentRead' && a !== 'CurrentWrite').join(' ')}</span>
+                    )}
+                  </span></div>
+                <div className="field"><label htmlFor="nd-vr">ValueRank</label>
+                  <select id="nd-vr" value={String(form.valueRank)} onChange={(e) => setForm({ ...form, valueRank: Number(e.target.value) })}>
+                    <option value="0">スカラー（配列でない）</option>
+                    <option value="1">1 次元配列</option>
+                    <option value="2">2 次元配列</option>
+                  </select></div>
+              </div>
+
+              {sel.nodeClass === 'variable' && (
+                <div className="live-preview">
+                  <span className="field-label">── ライブプレビュー ──</span>
+                  <span className="pv-value">{preview ? String(preview.value ?? '—') : '—'}</span>
+                  {sel.unit && <span className="pv-unit">{sel.unit}</span>}
+                  {preview ? <SeverityBadge severity={preview.severity} /> : <span className="muted">無データ</span>}
+                  <span className="muted mono">{preview ? new Date(preview.sourceTimestamp).toLocaleTimeString('ja-JP') : ''}</span>
+                  <Sparkline samples={history} />
+                  <span className="muted">直近 60 秒</span>
+                </div>
+              )}
+
+              <div className="panel-foot">
+                <button className="primary" onClick={() => void applyAttributes()}
+                  disabled={busy || !formDirty}>属性を適用</button>
+                <button onClick={() => setForm(seedForm(sel))} disabled={busy || !formDirty}>戻す</button>
+                <span className="muted">適用は rev +1（Undo 可・DriverMapping は保持）</span>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
       <textarea
         className="editor"
         rows={20}
@@ -434,6 +630,81 @@ export function AddressSpacePage() {
         </div>
       )}
     </>
+  );
+}
+
+// ── ノード詳細フォーム系（→ Issue #64 / UIUX.md §7 A1・A11）──
+
+interface NodeForm { browseName: string; displayName: string; nodeClass: string; dataType: string; access: string[]; valueRank: number }
+
+const DATA_TYPES = ['Double', 'Single', 'Int32', 'UInt32', 'Int64', 'UInt64', 'Boolean', 'String', 'DateTime', 'Guid'];
+
+/** 糖衣 XML の NodeClass 属性は先頭大文字（SugarNormalizer.ParseNodeClass と対応）。 */
+const CAP_NODE_CLASS: Record<string, string> = { variable: 'Variable', object: 'Object', method: 'Method' };
+
+function seedForm(n: NodeDto): NodeForm {
+  return {
+    browseName: n.browseName,
+    displayName: n.displayName,
+    nodeClass: n.nodeClass,
+    dataType: n.dataType ?? '',
+    access: n.accessLevel.split(/[|,]/).map((s) => s.trim()).filter((s) => s.length > 0),
+    valueRank: n.valueRank ?? 0,
+  };
+}
+
+/** フォームの AccessLevel を糖衣 XML 表記（| 区切り・ソート済み）に。 */
+function joinAccess(f: NodeForm): string { return [...f.access].sort().join('|'); }
+
+function normalizeAccess(raw: string): string {
+  return raw.split(/[|,]/).map((s) => s.trim()).filter((s) => s.length > 0).sort().join('|');
+}
+
+interface NodeTree { roots: NodeDto[]; kids: Map<string, NodeDto[]> }
+
+/** 親 NodeId からツリーを組み立てる（親不在ノードはルートにぶら下げる）。 */
+function buildTree(list: NodeDto[]): NodeTree {
+  const ids = new Set(list.map((n) => n.nodeId));
+  const kids = new Map<string, NodeDto[]>();
+  const roots: NodeDto[] = [];
+  for (const n of list) {
+    const p = n.parentNodeId && ids.has(n.parentNodeId) ? n.parentNodeId : '';
+    if (p === '') {
+      roots.push(n);
+    } else {
+      const bucket = kids.get(p);
+      if (bucket) { bucket.push(n); } else { kids.set(p, [n]); }
+    }
+  }
+  return { roots, kids };
+}
+
+/** 折りたたみ状態を反映した表示順（深さ付き）に平坦化。 */
+function flattenTree(tree: NodeTree, collapsed: Set<string>) {
+  const out: Array<{ n: NodeDto; depth: number; kids: number }> = [];
+  const walk = (list: NodeDto[], depth: number) => {
+    for (const n of list) {
+      const child = tree.kids.get(n.nodeId) ?? [];
+      out.push({ n, depth, kids: child.length });
+      if (!collapsed.has(n.nodeId)) { walk(child, depth + 1); }
+    }
+  };
+  walk(tree.roots, 0);
+  return out;
+}
+
+/** ライブプレビューのスパークライン（直近 60 秒、→ DESIGN.md §5.1）。 */
+function Sparkline({ samples }: { samples: number[] }) {
+  if (samples.length < 2) { return <svg width={160} height={30} aria-label="トレンド（直近 60 秒）" />; }
+  const min = Math.min(...samples);
+  const max = Math.max(...samples);
+  const span = max - min || 1;
+  const step = 160 / (samples.length - 1);
+  const pts = samples.map((v, i) => `${(i * step).toFixed(1)},${(28 - ((v - min) / span) * 26).toFixed(1)}`).join(' ');
+  return (
+    <svg width={160} height={30} aria-label="トレンド（直近 60 秒）">
+      <polyline fill="none" stroke="var(--accent)" strokeWidth={1.5} points={pts} />
+    </svg>
   );
 }
 
