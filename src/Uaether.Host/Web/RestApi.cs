@@ -70,6 +70,12 @@ public static class RestApi
             .Produces<ApiContracts.ValidateResponse>()
             .ProducesValidationProblem();
 
+        api.MapPost("/address-space/diff", DiffAddressSpace)
+            .WithName("PreviewAddressSpaceDiff")
+            .WithSummary("ドラフト XML と現リビジョンの適用前プレビュー（unified diff + 影響ノード / 変換段数サマリ、→ Issue #63 / A4）")
+            .Produces<ApiContracts.AddressSpaceDiffDto>()
+            .ProducesValidationProblem();
+
         api.MapPost("/import-xml", ImportXmlAsync)
             .WithName("ImportXml")
             .WithSummary("XML をインポートする（dryRun で差分プレビュー可、→ Issue #11）")
@@ -127,7 +133,33 @@ public static class RestApi
         Results.Ok(new ApiContracts.AddressSpaceDto(
             backend.Revision,
             backend.CurrentXml,
-            backend.Validate(backend.CurrentXml).Select(d => d.ToDto()).ToArray()));
+            backend.Validate(backend.CurrentXml).Select(d => d.ToDto()).ToArray(),
+            backend.CanUndo,
+            backend.CanRedo));
+
+    /// <summary>ドラフト XML と現リビジョンの適用前プレビュー（unified diff + サマリ、→ Issue #63 / A4）。</summary>
+    private static IResult DiffAddressSpace(UaetherBackend backend, ApiContracts.ValidateRequest body)
+    {
+        if (string.IsNullOrWhiteSpace(body.Xml))
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", "xml が空です。");
+        }
+
+        var preview = SugarDiff.Compute(backend.CurrentXml, body.Xml);
+        var diagnostics = backend.Validate(body.Xml).Select(d => d.ToDto()).ToArray();
+        return Results.Ok(new ApiContracts.AddressSpaceDiffDto(
+            backend.Revision,
+            preview.UnifiedDiff,
+            preview.AddedNodes,
+            preview.ModifiedNodes,
+            preview.RemovedNodes,
+            preview.AffectedNodes,
+            preview.StagesBefore,
+            preview.StagesAfter,
+            preview.Diagnostics.Count > 0
+                ? preview.Diagnostics.Select(d => d.ToDto()).ToArray()
+                : diagnostics));
+    }
 
     private static IResult GetLiveNodes(UaetherBackend backend) =>
         Results.Ok(new ApiContracts.LiveNodesDto(

@@ -108,7 +108,14 @@ public static class ApiContracts
     /// <param name="Revision">リビジョン（編集時の楽観的ロックに使う）。</param>
     /// <param name="Xml">糖衣 XML（編集対象の正本）。</param>
     /// <param name="Diagnostics">現状の検証診断。</param>
-    public sealed record AddressSpaceDto(int Revision, string Xml, IReadOnlyList<DiagnosticDto> Diagnostics);
+    /// <param name="CanUndo">取り消し可能か（→ Issue #63 / A12 のボタン連動）。</param>
+    /// <param name="CanRedo">やり直し可能か（→ Issue #63 / A12 のボタン連動）。</param>
+    public sealed record AddressSpaceDto(
+        int Revision,
+        string Xml,
+        IReadOnlyList<DiagnosticDto> Diagnostics,
+        bool CanUndo,
+        bool CanRedo);
 
     /// <summary>XML 検証リクエスト。</summary>
     /// <param name="Xml">検証する糖衣 XML。</param>
@@ -118,6 +125,27 @@ public static class ApiContracts
     /// <param name="Valid">error 診断が無いか。</param>
     /// <param name="Diagnostics">全診断。</param>
     public sealed record ValidateResponse(bool Valid, IReadOnlyList<DiagnosticDto> Diagnostics);
+
+    /// <summary>適用前プレビュー（差分）結果（→ Issue #63 / UIUX.md §7 A4）。</summary>
+    /// <param name="Revision">現リビジョン（適用後は Revision+1）。</param>
+    /// <param name="UnifiedDiff">unified diff 本文（変更なしなら空）。</param>
+    /// <param name="AddedNodes">追加ノード数。</param>
+    /// <param name="ModifiedNodes">変更ノード数。</param>
+    /// <param name="RemovedNodes">削除ノード数。</param>
+    /// <param name="AffectedNodes">影響ノード数の合計（未保存バッジの N）。</param>
+    /// <param name="StagesBefore">現 XML の変換段数。</param>
+    /// <param name="StagesAfter">ドラフトの変換段数。</param>
+    /// <param name="Diagnostics">検証診断（解析失敗時の PARSE_ERROR を含む）。</param>
+    public sealed record AddressSpaceDiffDto(
+        int Revision,
+        string UnifiedDiff,
+        int AddedNodes,
+        int ModifiedNodes,
+        int RemovedNodes,
+        int AffectedNodes,
+        int StagesBefore,
+        int StagesAfter,
+        IReadOnlyList<DiagnosticDto> Diagnostics);
 
     /// <summary>インポートリクエスト（→ Issue #11）。</summary>
     /// <param name="Content">XML 本文（NodeSet2 はルート要素で自動判別）。</param>
