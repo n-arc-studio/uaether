@@ -49,6 +49,36 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+export interface AuditRecordDto {
+  id: number;
+  timestamp: string;
+  action: string;
+  actor: string | null;
+  target: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  success: boolean;
+  statusCode: string | null;
+  ipAddress: string | null;
+  sessionId: string | null;
+}
+
+export interface AuditFilter {
+  from?: string;
+  to?: string;
+  actor?: string;
+  action?: string;
+  target?: string;
+  success?: string;
+  beforeId?: number;
+}
+
+export const AUDIT_ACTIONS = [
+  'Read', 'Write', 'Call', 'ConfigChange', 'Connect', 'Disconnect', 'Subscribe', 'Unsubscribe',
+  'FileTransfer', 'Update', 'Login', 'Logout', 'LoginFailed', 'SessionTimeout',
+  'CertificateTrust', 'Security', 'HistoryUpdate', 'Event',
+] as const;
+
 export const api = {
   diagnostics: () => request<DiagnosticsDto>('/diagnostics'),
   devices: () => request<DeviceDto[]>('/devices'),
@@ -61,4 +91,11 @@ export const api = {
     request<DeviceDto[]>(`/devices/${encodeURIComponent(id)}/disconnect`, { method: 'POST' }),
   authStatus: () => request<AuthStatusDto>('/auth/status'),
   me: () => request<CurrentUserDto>('/auth/me'),
+  audit: (filter: AuditFilter) => {
+    const q = new URLSearchParams();
+    for (const [key, value] of Object.entries(filter)) {
+      if (value !== undefined && value !== '') { q.set(key, String(value)); }
+    }
+    return request<AuditRecordDto[]>(`/audit${q.size ? `?${q.toString()}` : ''}`);
+  },
 };

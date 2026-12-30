@@ -14,7 +14,14 @@ namespace Uaether.Host.Web;
 /// </summary>
 public static class RestApi
 {
-    private const string AuditActor = "web";
+    /// <summary>未認証経路（セットアップ前など）の監査アクター名。</summary>
+    private const string AnonymousAuditActor = "web";
+
+    /// <summary>認可済みユーザー名を監査アクターとして解決する（→ Issue #68: Undo/Redo も実行者を記録）。</summary>
+    /// <param name="user">要求のプリンシパル。</param>
+    /// <returns>認証 ID（未認証時は <see cref="AnonymousAuditActor"/>）。</returns>
+    private static string AuditActorFor(System.Security.Claims.ClaimsPrincipal user) =>
+        user.Identity?.Name is { Length: > 0 } name ? name : AnonymousAuditActor;
 
     /// <summary>REST エンドポイントをマッピングする。</summary>
     /// <param name="app">ルーター。</param>
@@ -50,6 +57,11 @@ public static class RestApi
             .WithName("GetDevices")
             .WithSummary("デバイス一覧と接続状態")
             .Produces<IReadOnlyList<ApiContracts.DeviceDto>>();
+
+        api.MapGet("/audit", QueryAuditAsync)
+            .WithName("QueryAudit")
+            .WithSummary("監査ログの検索（新しい順。→ Issue #68 / §9.3）")
+            .Produces<IReadOnlyList<ApiContracts.AuditRecordDto>>();
 
         // ===== 検証・インポート・編集 =====
         api.MapPost("/validate", ValidateAsync)
@@ -144,6 +156,43 @@ public static class RestApi
     private static IResult GetDevices(UaetherBackend backend) =>
         Results.Ok(backend.GetDevices().Select(d => d.ToDto()).ToArray());
 
+    /// <summary>監査ログを検索する（→ Issue #68。UIUX.md §4 AC1/AC3）。</summary>
+    /// <param name="auditLog">監査ログサービス。</param>
+    /// <param name="request">要求（クエリパラメータの供給元）。</param>
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <returns>監査レコード（新しい順）。</returns>
+    private static async Task<IResult> QueryAuditAsync(
+        Uaether.Audit.IAuditLogService auditLog,
+        HttpRequest request,
+        CancellationToken cancellationToken)
+    {
+        var query = request.Query;
+        var auditQuery = new Uaether.Audit.AuditQuery
+        {
+            From = TryDate(query["from"], out var from) ? from : null,
+            To = TryDate(query["to"], out var to) ? to : null,
+            Actor = NullIfBlank(query["actor"]),
+            Action = Enum.TryParse<Uaether.Audit.AuditAction>(query["action"], ignoreCase: true, out var action)
+                ? action : null,
+            TargetContains = NullIfBlank(query["target"]),
+            Success = bool.TryParse(query["success"], out var success) ? success : null,
+            Limit = int.TryParse(query["limit"], out var limit) ? Math.Clamp(limit, 1, 1000) : 200,
+            BeforeId = long.TryParse(query["beforeId"], out var beforeId) ? beforeId : null,
+        };
+
+        var records = await auditLog.QueryAsync(auditQuery, cancellationToken).ConfigureAwait(false);
+        return Results.Ok(records.Select(r => new ApiContracts.AuditRecordDto(
+            r.Id, r.Timestamp, r.Action.ToString(), r.Actor, r.Target, r.OldValue, r.NewValue,
+            r.Success, r.StatusCode, r.IpAddress, r.SessionId)));
+    }
+
+    private static string? NullIfBlank(Microsoft.Extensions.Primitives.StringValues value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.ToString();
+
+    private static bool TryDate(Microsoft.Extensions.Primitives.StringValues value, out DateTimeOffset date) =>
+        DateTimeOffset.TryParse(value.ToString(), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out date);
+
     private static Task<IResult> ValidateAsync(UaetherBackend backend, ApiContracts.ValidateRequest body)
     {
         if (string.IsNullOrWhiteSpace(body.Xml))
@@ -160,6 +209,7 @@ public static class RestApi
     private static async Task<IResult> ImportXmlAsync(
         UaetherBackend backend,
         ApiContracts.ImportRequest body,
+        System.Security.Claims.ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(body.Content))
@@ -168,7 +218,7 @@ public static class RestApi
         }
 
         var result = await backend.ImportXmlCoreAsync(
-            body.Content, body.DryRun, cancellationToken, AuditActor).ConfigureAwait(false);
+            body.Content, body.DryRun, cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
 
         return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.ImportResultDto(
             result.Revision,
@@ -181,6 +231,7 @@ public static class RestApi
     private static async Task<IResult> ApplyEditAsync(
         UaetherBackend backend,
         ApiContracts.EditRequestBody body,
+        System.Security.Claims.ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
         if (!TryParseOperationKind(body.Operation, out var kind))
@@ -196,32 +247,32 @@ public static class RestApi
 
         var result = await backend.ApplyEditAsync(
             new EditRequest(kind, body.ExpectedRevision, body.NodeId, body.ParentNodeId, body.XmlFragment, body.Cascade),
-            cancellationToken, AuditActor).ConfigureAwait(false);
+            cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
 
         return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.EditResponse(
             result.Revision, backend.CanUndo, backend.CanRedo, diagnostics)));
     }
 
-    private static async Task<IResult> UndoAsync(UaetherBackend backend, CancellationToken cancellationToken)
+    private static async Task<IResult> UndoAsync(UaetherBackend backend, System.Security.Claims.ClaimsPrincipal user, CancellationToken cancellationToken)
     {
         if (!backend.CanUndo)
         {
             return ApiError.ToProblem("EDIT_NOT_SUPPORTED", "取り消し可能な編集がありません。");
         }
 
-        var result = await backend.UndoAsync(cancellationToken, AuditActor).ConfigureAwait(false);
+        var result = await backend.UndoAsync(cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
         return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.EditResponse(
             result.Revision, backend.CanUndo, backend.CanRedo, diagnostics)));
     }
 
-    private static async Task<IResult> RedoAsync(UaetherBackend backend, CancellationToken cancellationToken)
+    private static async Task<IResult> RedoAsync(UaetherBackend backend, System.Security.Claims.ClaimsPrincipal user, CancellationToken cancellationToken)
     {
         if (!backend.CanRedo)
         {
             return ApiError.ToProblem("EDIT_NOT_SUPPORTED", "やり直し可能な編集がありません。");
         }
 
-        var result = await backend.RedoAsync(cancellationToken, AuditActor).ConfigureAwait(false);
+        var result = await backend.RedoAsync(cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
         return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.EditResponse(
             result.Revision, backend.CanUndo, backend.CanRedo, diagnostics)));
     }
@@ -229,6 +280,7 @@ public static class RestApi
     private static async Task<IResult> WriteAsync(
         UaetherBackend backend,
         ApiContracts.WriteRequestBody body,
+        System.Security.Claims.ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
         if (!NodeId.TryParse(body.NodeId, out var nodeId))
@@ -242,7 +294,7 @@ public static class RestApi
         }
 
         var statusCode = await backend.WriteAsync(
-            nodeId, CoerceValue(body.Value), cancellationToken, AuditActor).ConfigureAwait(false);
+            nodeId, CoerceValue(body.Value), cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
 
         // UA の Bad は業務結果であって HTTP の失敗ではない（gRPC も status を返すだけ）。
         // UI 側は severity で色分けする（→ §9.1「書き込みは確認付き」）。
@@ -253,6 +305,7 @@ public static class RestApi
     private static async Task<IResult> CallMethodAsync(
         UaetherBackend backend,
         ApiContracts.WriteRequestBody body,
+        System.Security.Claims.ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
         if (!NodeId.TryParse(body.NodeId, out var nodeId))
@@ -260,7 +313,7 @@ public static class RestApi
             return ApiError.ToProblem("NODE_NOT_FOUND", $"NodeId を解釈できません: {body.NodeId}");
         }
 
-        var statusCode = await backend.CallMethodAsync(nodeId, cancellationToken, AuditActor).ConfigureAwait(false);
+        var statusCode = await backend.CallMethodAsync(nodeId, cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
         return Results.Ok(new ApiContracts.CallResultDto(
             nodeId.ToString(), (uint)statusCode.Code, ApiContracts.SeverityOf(statusCode)));
     }
@@ -268,11 +321,12 @@ public static class RestApi
     private static async Task<IResult> ConnectDeviceAsync(
         UaetherBackend backend,
         string deviceId,
+        System.Security.Claims.ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
         try
         {
-            await backend.ConnectDeviceAsync(deviceId, cancellationToken, AuditActor).ConfigureAwait(false);
+            await backend.ConnectDeviceAsync(deviceId, cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -285,11 +339,12 @@ public static class RestApi
     private static async Task<IResult> DisconnectDeviceAsync(
         UaetherBackend backend,
         string deviceId,
+        System.Security.Claims.ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
         try
         {
-            await backend.DisconnectDeviceAsync(deviceId, cancellationToken, AuditActor).ConfigureAwait(false);
+            await backend.DisconnectDeviceAsync(deviceId, cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

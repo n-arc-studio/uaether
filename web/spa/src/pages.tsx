@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, type DeviceDto } from './api';
+import { api, AUDIT_ACTIONS, type AuditFilter, type AuditRecordDto, type DeviceDto } from './api';
 import { useLoad } from './useLoad';
 import { useToast } from './toast';
 import { EmptyState, ErrorState, SeverityBadge, SkeletonRows } from './ui';
@@ -168,6 +168,109 @@ export function LivePage() {
             </tbody>
           </table>
         )}
+    </>
+  );
+}
+
+/** 監査ログビュー（フィルタは URL に保持、CSV エクスポート付き、→ Issue #68 / AC1/AC3）。 */
+export function AuditPage() {
+  const [params, setParams] = useSearchParams();
+  const [more, setMore] = useState<AuditRecordDto[]>([]);
+  const { push } = useToast();
+
+  const filter: AuditFilter = {
+    from: params.get('from') ?? '',
+    to: params.get('to') ?? '',
+    actor: params.get('actor') ?? '',
+    action: params.get('action') ?? '',
+    target: params.get('target') ?? '',
+    success: params.get('success') ?? '',
+  };
+
+  const { data, loading, error, reload } = useLoad(
+    () => api.audit({ ...filter }),
+    [params.toString()],
+  );
+  const rows = useMemo(() => {
+    if (!data) { return more.length ? more : []; }
+    return more.length > 0 && more[0].id < (data[0]?.id ?? 0) ? [...data, ...more] : data;
+  }, [data, more]);
+
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value === '') { next.delete(key); } else { next.set(key, value); }
+    setParams(next, { replace: true });
+    setMore([]);
+  };
+
+  const exportCsv = () => {
+    const header = ['日時', 'ユーザー', '操作', '対象', 'OldValue', 'NewValue', '結果', 'エラー', 'IP', 'セッション'];
+    const lines = rows.map((r) => [
+      r.timestamp, r.actor ?? '', r.action, r.target ?? '', r.oldValue ?? '', r.newValue ?? '',
+      r.success ? '成功' : '失敗', r.statusCode ?? '', r.ipAddress ?? '', r.sessionId ?? '',
+    ].map((v) => `"${String(v).replaceAll('"', '""')}"`).join(','));
+    const blob = new Blob(['\uFEFF' + [header.join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'audit-log.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    push('success', `${rows.length} 件を CSV にエクスポートしました。`);
+  };
+
+  const loadMore = async () => {
+    const oldest = rows.length ? Math.min(...rows.map((r) => r.id)) : undefined;
+    const next = await api.audit({ ...filter, beforeId: oldest });
+    if (next.length === 0) { push('info', 'これより古い記録はありません。'); return; }
+    setMore((prev) => [...prev, ...next]);
+  };
+
+  if (loading) { return <SkeletonRows rows={8} cols={6} />; }
+  if (error) { return <ErrorState error={error} onRetry={reload} />; }
+
+  return (
+    <>
+      <div className="toolbar">
+        <input type="datetime-local" value={filter.from ?? ''} onChange={(e) => setParam('from', e.target.value)} aria-label="開始日時" />
+        <input type="datetime-local" value={filter.to ?? ''} onChange={(e) => setParam('to', e.target.value)} aria-label="終了日時" />
+        <input placeholder="ユーザー" value={filter.actor ?? ''} onChange={(e) => setParam('actor', e.target.value)} aria-label="ユーザーフィルタ" />
+        <select value={filter.action ?? ''} onChange={(e) => setParam('action', e.target.value)} aria-label="操作種別フィルタ">
+          <option value="">すべての操作</option>
+          {AUDIT_ACTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
+        </select>
+        <input placeholder="対象（部分一致）" value={filter.target ?? ''} onChange={(e) => setParam('target', e.target.value)} aria-label="対象フィルタ" />
+        <select value={filter.success ?? ''} onChange={(e) => setParam('success', e.target.value)} aria-label="結果フィルタ">
+          <option value="">成功 / 失敗</option>
+          <option value="true">成功</option>
+          <option value="false">失敗</option>
+        </select>
+        <button onClick={exportCsv} disabled={rows.length === 0}>CSV エクスポート</button>
+        <span className="muted">{rows.length} 件</span>
+      </div>
+      {rows.length === 0
+        ? <EmptyState title="監査ログがありません" hint="フィルタ条件を緩めて再読み込みしてください。" />
+        : (
+          <table>
+            <thead>
+              <tr><th>日時</th><th>ユーザー</th><th>操作</th><th>対象</th><th>変更前 → 後</th><th>結果</th><th>IP / セッション</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="mono">{new Date(r.timestamp).toLocaleString('ja-JP')}</td>
+                  <td>{r.actor ?? '—'}</td>
+                  <td><span className="badge">{r.action}</span></td>
+                  <td className="mono">{r.target ?? '—'}</td>
+                  <td className="mono">{r.oldValue || r.newValue ? `${r.oldValue ?? '—'} → ${r.newValue ?? '—'}` : '—'}</td>
+                  <td>{r.success ? <span className="badge badge-good">成功</span> : <span className="badge badge-bad">失敗{r.statusCode ? ` (${r.statusCode})` : ''}</span>}</td>
+                  <td className="mono muted">{r.ipAddress ?? '—'}{r.sessionId ? ` / ${r.sessionId.slice(0, 8)}` : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      {rows.length > 0 && <div className="toolbar"><button onClick={() => void loadMore()}>さらに読み込む</button></div>}
     </>
   );
 }

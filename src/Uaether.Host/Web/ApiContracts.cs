@@ -206,6 +206,20 @@ public static class ApiContracts
     /// <param name="DisplayName">表示名（省略時はユーザー ID）。</param>
     public sealed record SetupRequest(string? Username, string? Password, string? DisplayName);
 
+    /// <summary>監査ログの 1 レコード（→ Issue #68 / §9.3 の表示項目）。</summary>
+    public sealed record AuditRecordDto(
+        long Id,
+        DateTimeOffset Timestamp,
+        string Action,
+        string? Actor,
+        string? Target,
+        string? OldValue,
+        string? NewValue,
+        bool Success,
+        string? StatusCode,
+        string? IpAddress,
+        string? SessionId);
+
     /// <summary>アドレス空間変更プッシュ（SignalR <c>AddressSpaceChanged</c>）。</summary>
     /// <param name="Revision">新リビジョン。</param>
     public sealed record AddressSpaceChangedEvent(int Revision);
