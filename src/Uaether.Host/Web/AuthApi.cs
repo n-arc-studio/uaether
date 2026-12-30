@@ -29,9 +29,15 @@ public static class AuthApi
     /// </summary>
     /// <param name="services">サービスコレクション。</param>
     /// <param name="options">Web 認証設定。</param>
-    public static IServiceCollection AddUaetherWebAuth(this IServiceCollection services, WebAuthOptions options)
+    /// <param name="userStorePath">実行時作成ユーザーの保存先（省略時はデータルートの <c>users.json</c>）。</param>
+    public static IServiceCollection AddUaetherWebAuth(
+        this IServiceCollection services,
+        WebAuthOptions options,
+        string? userStorePath = null)
     {
         services.AddSingleton(options);
+        services.AddSingleton(new FileUserStore(
+            userStorePath ?? DataPaths.Resolve(null, "users.json")));
         services.AddSingleton<LoginLockout>();
         services.AddSingleton<SessionTracker>();
         services.AddSingleton<UserAuthenticator>();
@@ -111,7 +117,67 @@ public static class AuthApi
             .WithSummary("認証状態（要セットアップ判定、→ Issue #56）")
             .Produces<ApiContracts.AuthStatusDto>();
 
+        auth.MapPost("/setup", SetupAsync)
+            .WithName("CreateInitialAdmin")
+            .WithSummary("初期管理者の作成（ユーザー 0 名時のみ、→ Issue #56 / AU5）")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status412PreconditionFailed)
+            .ProducesValidationProblem();
+
         return app;
+    }
+
+    private static async Task<IResult> SetupAsync(
+        HttpContext http,
+        UserAuthenticator authenticator,
+        FileUserStore userStore,
+        IPasswordHasher hasher,
+        WebAuthOptions authOptions,
+        IAuditLogService audit,
+        ApiContracts.SetupRequest body,
+        CancellationToken cancellationToken)
+    {
+        // 先着競合を防ぐため「0 名なら作る」はストア側の一貫性に任せず、ここで締める
+        // （二重作成は FileUserStore.Add が例外で防ぐ）
+        if (authenticator.IsAuthEnforced(authOptions))
+        {
+            return ApiError.ToProblem("SETUP_COMPLETED", "初期セットアップは完了済みです。");
+        }
+
+        var username = body.Username?.Trim() ?? string.Empty;
+        var password = body.Password ?? string.Empty;
+        if (username.Length < 3 || password.Length < 10)
+        {
+            return ApiError.ToProblem(
+                "VALIDATION_ERROR",
+                "ユーザー ID は 3 文字以上、パスワードは 10 文字以上にしてください。");
+        }
+
+        try
+        {
+            userStore.Add(new SecurityOptions.UserConfig
+            {
+                Id = username,
+                DisplayName = string.IsNullOrWhiteSpace(body.DisplayName) ? username : body.DisplayName.Trim(),
+                RoleIds = ["admin"],
+                PasswordHash = hasher.Hash(password),
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            return ApiError.ToProblem("SETUP_COMPLETED", "初期セットアップは完了済みです。");
+        }
+
+        await audit.LogAsync(
+            new AuditEntry(
+                AuditAction.Security,
+                "auth/setup",
+                username,
+                NewValue: "role=admin",
+                IpAddress: http.Connection.RemoteIpAddress?.ToString()),
+            cancellationToken).ConfigureAwait(false);
+
+        return Results.NoContent();
     }
 
     private static async Task<IResult> LoginAsync(
