@@ -83,9 +83,18 @@ public static class ApiError
         "FLEET_NOT_SUPPORTED" or "EDIT_NOT_SUPPORTED" or "CSV_REQUIRES_SUGAR"
             => StatusCodes.Status412PreconditionFailed,
         "PERMISSION_DENIED" => StatusCodes.Status403Forbidden,
+        "UNAUTHORIZED" => StatusCodes.Status401Unauthorized,
         "UNAVAILABLE" => StatusCodes.Status503ServiceUnavailable,
         _ => StatusCodes.Status500InternalServerError,
     };
+
+    /// <summary>
+    /// ログイン失敗の汎用 401 ボディ（→ §9.8「失敗時は原因を曖昧にする」）。
+    /// ユーザー不在 / パスワード不一致 / ロックアウトで同じ応答を返す。
+    /// </summary>
+    /// <returns>401 + <see cref="ApiContracts.ApiErrorDto"/>。</returns>
+    public static IResult UnauthorizedBody() =>
+        ToProblem("UNAUTHORIZED", "ユーザー名またはパスワードが正しくありません。");
 
     /// <summary>REST 側で投げる業務エラー（→ ミドルウェアで §5.3.1 ボディへ変換する）。</summary>
     public sealed class UaetherApiException : Exception

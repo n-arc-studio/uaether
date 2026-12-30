@@ -21,7 +21,9 @@ public static class RestApi
     /// <returns>引き渡し用の <see cref="IEndpointRouteBuilder"/>。</returns>
     public static IEndpointRouteBuilder MapUaetherRestApi(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/v1").WithTags("uaether");
+        // 全エンドポイント認証必須（→ Issue #55 / §5.6.3 ゲートウェイ側再検証）。
+        // ユーザー 0 名（初期セットアップ前）はポリシー側で匿名を通す。
+        var api = app.MapGroup("/api/v1").WithTags("uaether").RequireAuthorization();
 
         // ===== 状態系（読み取り） =====
         api.MapGet("/diagnostics", GetDiagnostics)
