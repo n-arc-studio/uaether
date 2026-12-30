@@ -41,6 +41,14 @@ public sealed class CrossCuttingScenarioTests : IAsyncLifetime, IAsyncDisposable
         </uaether:AddressSpace>
         """;
 
+    /// <summary>
+    /// サブスクリプション確立・品質伝播の待ち上限。<c>dotnet test uaether.slnx</c> はテスト
+    /// プロジェクトを並列実行するため、共有ランナー（4 コア）では UA サーバーのパブリッシュが
+    /// 遅延する。15 秒はギリギリだったため、切断検知（ReadTimeout 2 秒）を差し引いても
+    /// 十分な余裕を持たせる。
+    /// </summary>
+    private static readonly TimeSpan SubscribeTimeout = TimeSpan.FromSeconds(30);
+
     private readonly BackendHostFixture _fixture = new(ScenarioXml);
 
     /// <inheritdoc />
@@ -141,6 +149,7 @@ public sealed class CrossCuttingScenarioTests : IAsyncLifetime, IAsyncDisposable
         Assert.True(session.AddSubscription(subscription));
 
         var badReceived = false;
+        var goodReceived = false;
         var item = new MonitoredItem(subscription.DefaultItem, false, false)
         {
             StartNodeId = new NodeId(5001, ns),
@@ -152,20 +161,35 @@ public sealed class CrossCuttingScenarioTests : IAsyncLifetime, IAsyncDisposable
         };
         item.Notification += (_, e) =>
         {
-            if (e.NotificationValue is MonitoredItemNotification notification &&
-                Opc.Ua.StatusCode.IsBad(notification.Value.StatusCode))
+            if (e.NotificationValue is not MonitoredItemNotification notification)
+            {
+                return;
+            }
+
+            if (Opc.Ua.StatusCode.IsBad(notification.Value.StatusCode))
             {
                 badReceived = true;
+            }
+            else if (Opc.Ua.StatusCode.IsGood(notification.Value.StatusCode))
+            {
+                goodReceived = true;
             }
         };
         subscription.AddItem(item);
         await subscription.CreateAsync(CancellationToken.None);
 
+        // MonitoredItem のポーリング（PullTtl = SamplingInterval）が 1 回走るのを確認してから切る。
+        // 切断前に読まれた Good が最初の通知になり得るため、この待ち無しでは Bad 受信前に
+        // サブスクリプション作成完了とみなしてしまい flaky になる（→ CI ubuntu ランナーで再現）
+        Assert.True(
+            await CoreScenarioHelpers.WaitForAsync(() => goodReceived, SubscribeTimeout),
+            "切断前に Good 品質の通知が届きませんでした（テスト前提の購読が確立していません）。");
+
         // スレーブ停止 → ドライバ読み取り失敗 → Bad 品質が MonitoredItem に伝播（→ §8.4.2）
         await _fixture.Slave.StopAsync();
 
         Assert.True(
-            await CoreScenarioHelpers.WaitForAsync(() => badReceived, TimeSpan.FromSeconds(15)),
+            await CoreScenarioHelpers.WaitForAsync(() => badReceived, SubscribeTimeout),
             "デバイス切断後も Bad 品質の通知が届きませんでした。");
     }
 

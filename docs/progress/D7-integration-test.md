@@ -62,6 +62,14 @@
 `Uaether.IntegrationTests` を含むため、`Category=Integration` の専用工夫は追加しない。
 統合テストは動的ポート（Modbus / UA）とループバックのみを使用するため CI ランナーで追加設定不要。
 
+### ubuntu ランナーでの flaky（DeviceDisconnect_MonitoredItemReceivesBadQuality）
+
+スレーブ停止を「`TcpListener` の停止」で行っていたため、Linux では accept 済みコネクションが
+残ってスレーブが返答を続け、ドライバー側の読み取り失敗（→ Bad 品質）が発生しなかった
+（Windows はリスナー停止で RST が出るため通過）。`ModbusSlaveFixture` はドライバとスレーブの
+間にループバック TCP プロキシを挟み、切断は中継ソケットを SO_LINGER=0 で閉じて RST を送る
+方式に変更。プラットフォーム差異がなく、待ち時間も 15 秒 → 30 秒に余裕を持たせた。
+
 ## 検証結果（2026-12-24）
 
 - `dotnet test uaether.slnx -c Release`: **254 件すべて成功**
