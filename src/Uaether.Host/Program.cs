@@ -5,6 +5,7 @@ using Serilog;
 using Uaether.Audit;
 using Uaether.Host;
 using Uaether.Host.Components;
+using Uaether.Host.Web;
 using Uaether.Security;
 using Uaether.Server;
 
@@ -108,12 +109,27 @@ builder.Services.AddSingleton<UaetherBackend>();
 builder.Services.AddSingleton<CallProgressTracker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UaetherBackend>());
 
+// REST/JSON API + SignalR Hub（→ Issue #54 / UIUX.md B1）。React SPA はこの 2 つだけを使う。
+builder.Services.AddSignalR();
+builder.Services.AddOpenApi();
+builder.Services.AddSingleton<BackendPushBridge>();
+
 var app = builder.Build();
 
 app.UseStaticFiles();
 app.UseAntiforgery();
 
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+
+// REST/JSON API + SignalR Hub（→ Issue #54）。Blazor 画面は当面そのまま残し、SPA はこの API を使う。
+app.MapUaetherRestApi();
+app.MapHub<UaetherHub>("/hubs/uaether");
+app.MapOpenApi();
+
+// バックエンド → SignalR の中継（アプリ終了時に解除する）
+var pushBridge = app.Services.GetRequiredService<BackendPushBridge>();
+app.Lifetime.ApplicationStopping.Register(() => pushBridge.Dispose());
+
 app.MapGrpcService<AddressSpaceGrpcService>();
 app.MapGrpcService<TelemetryGrpcService>();
 app.MapGrpcService<DeviceGrpcService>();

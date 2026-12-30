@@ -1,0 +1,357 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Uaether.AddressSpace;
+using Uaether.Core;
+using CoreDiagnostic = Uaether.AddressSpace.Diagnostic;
+
+namespace Uaether.Host.Web;
+
+/// <summary>
+/// <see cref="UaetherBackend"/> を REST/JSON で露出する（→ Issue #54 / UIUX.md B1）。
+/// React SPA はこの API と SignalR Hub だけを使う。gRPC と同じ状態源なので機能の正本は分かない
+/// （→ DESIGN.md §12.3）。
+/// </summary>
+public static class RestApi
+{
+    private const string AuditActor = "web";
+
+    /// <summary>REST エンドポイントをマッピングする。</summary>
+    /// <param name="app">ルーター。</param>
+    /// <returns>引き渡し用の <see cref="IEndpointRouteBuilder"/>。</returns>
+    public static IEndpointRouteBuilder MapUaetherRestApi(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api/v1").WithTags("uaether");
+
+        // ===== 状態系（読み取り） =====
+        api.MapGet("/diagnostics", GetDiagnostics)
+            .WithName("GetDiagnostics")
+            .WithSummary("サーバー自己診断のスナップショット（→ §12.1）")
+            .Produces<ApiContracts.DiagnosticsDto>();
+
+        api.MapGet("/address-space", GetAddressSpace)
+            .WithName("GetAddressSpace")
+            .WithSummary("アドレス空間の糖衣 XML とリビジョン（編集画面の初期値）")
+            .Produces<ApiContracts.AddressSpaceDto>();
+
+        api.MapGet("/live-nodes", GetLiveNodes)
+            .WithName("GetLiveNodes")
+            .WithSummary("ノード宣言と最新ライブ値の一覧")
+            .Produces<ApiContracts.LiveNodesDto>();
+
+        api.MapGet("/values", ReadValues)
+            .WithName("ReadValues")
+            .WithSummary("指定ノードの最新値を読む（逗号区切りの NodeId）")
+            .Produces<IReadOnlyList<ApiContracts.LiveValueDto>>();
+
+        api.MapGet("/devices", GetDevices)
+            .WithName("GetDevices")
+            .WithSummary("デバイス一覧と接続状態")
+            .Produces<IReadOnlyList<ApiContracts.DeviceDto>>();
+
+        // ===== 検証・インポート・編集 =====
+        api.MapPost("/validate", ValidateAsync)
+            .WithName("ValidateAddressSpace")
+            .WithSummary("糖衣 XML を検証するだけ（適用しない）")
+            .Produces<ApiContracts.ValidateResponse>()
+            .ProducesValidationProblem();
+
+        api.MapPost("/import-xml", ImportXmlAsync)
+            .WithName("ImportXml")
+            .WithSummary("XML をインポートする（dryRun で差分プレビュー可、→ Issue #11）")
+            .Produces<ApiContracts.ImportResultDto>()
+            .ProducesValidationProblem();
+
+        api.MapPost("/apply-edit", ApplyEditAsync)
+            .WithName("ApplyEdit")
+            .WithSummary("ノード編集を適用する（revision 必須・楽観的ロック、→ §5.3.1）")
+            .Produces<ApiContracts.EditResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status409Conflict);
+
+        api.MapPost("/undo", UndoAsync)
+            .WithName("UndoEdit")
+            .WithSummary("直前の編集を取り消す（→ Issue #6）")
+            .Produces<ApiContracts.EditResponse>();
+
+        api.MapPost("/redo", RedoAsync)
+            .WithName("RedoEdit")
+            .WithSummary("取り消した編集をやり直す（→ Issue #6）")
+            .Produces<ApiContracts.EditResponse>();
+
+        // ===== テレメトリ操作 =====
+        api.MapPost("/write", WriteAsync)
+            .WithName("WriteValue")
+            .WithSummary("値を書込む（権限・AccessLevel・Outbound 変換を検証、→ §9.1）")
+            .Produces<ApiContracts.WriteResultDto>()
+            .Produces(StatusCodes.Status403Forbidden);
+
+        api.MapPost("/call-method", CallMethodAsync)
+            .WithName("CallMethod")
+            .WithSummary("Method ノードを実行する（→ §8.4.11）")
+            .Produces<ApiContracts.CallResultDto>()
+            .Produces(StatusCodes.Status403Forbidden);
+
+        // ===== デバイス操作 =====
+        api.MapPost("/devices/{deviceId}/connect", ConnectDeviceAsync)
+            .WithName("ConnectDevice")
+            .WithSummary("デバイスに接続する")
+            .Produces<IReadOnlyList<ApiContracts.DeviceDto>>();
+
+        api.MapPost("/devices/{deviceId}/disconnect", DisconnectDeviceAsync)
+            .WithName("DisconnectDevice")
+            .WithSummary("デバイスを切断する")
+            .Produces<IReadOnlyList<ApiContracts.DeviceDto>>();
+
+        return app;
+    }
+
+    private static IResult GetDiagnostics(UaetherBackend backend) =>
+        Results.Ok(backend.GetDiagnostics().ToDto(backend.IsReady));
+
+    private static IResult GetAddressSpace(UaetherBackend backend) =>
+        Results.Ok(new ApiContracts.AddressSpaceDto(
+            backend.Revision,
+            backend.CurrentXml,
+            backend.Validate(backend.CurrentXml).Select(d => d.ToDto()).ToArray()));
+
+    private static IResult GetLiveNodes(UaetherBackend backend) =>
+        Results.Ok(new ApiContracts.LiveNodesDto(
+            backend.Revision,
+            backend.GetLiveNodes().Select(n => n.Entry.ToDto()).ToArray()));
+
+    private static IResult ReadValues(UaetherBackend backend, HttpRequest request)
+    {
+        if (!TryParseNodeIds(request.Query["nodeIds"], out var nodeIds, out var parseError))
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", parseError!);
+        }
+
+        var values = new List<ApiContracts.LiveValueDto>(nodeIds.Count);
+        foreach (var nodeId in nodeIds)
+        {
+            if (backend.Read(nodeId) is { } value)
+            {
+                values.Add(nodeId.ToDto(value));
+            }
+        }
+
+        return Results.Ok(values);
+    }
+
+    private static IResult GetDevices(UaetherBackend backend) =>
+        Results.Ok(backend.GetDevices().Select(d => d.ToDto()).ToArray());
+
+    private static Task<IResult> ValidateAsync(UaetherBackend backend, ApiContracts.ValidateRequest body)
+    {
+        if (string.IsNullOrWhiteSpace(body.Xml))
+        {
+            return Task.FromResult(ApiError.ToProblem("VALIDATION_ERROR", "xml が空です。"));
+        }
+
+        var diagnostics = backend.Validate(body.Xml).Select(d => d.ToDto()).ToArray();
+        return Task.FromResult<IResult>(Results.Ok(new ApiContracts.ValidateResponse(
+            !diagnostics.Any(d => d.Severity == "error"),
+            diagnostics)));
+    }
+
+    private static async Task<IResult> ImportXmlAsync(
+        UaetherBackend backend,
+        ApiContracts.ImportRequest body,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(body.Content))
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", "content が空です。");
+        }
+
+        var result = await backend.ImportXmlCoreAsync(
+            body.Content, body.DryRun, cancellationToken, AuditActor).ConfigureAwait(false);
+
+        return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.ImportResultDto(
+            result.Revision,
+            result.Added,
+            result.Modified,
+            result.Skipped,
+            diagnostics)));
+    }
+
+    private static async Task<IResult> ApplyEditAsync(
+        UaetherBackend backend,
+        ApiContracts.EditRequestBody body,
+        CancellationToken cancellationToken)
+    {
+        if (!TryParseOperationKind(body.Operation, out var kind))
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", $"operation が不正です: {body.Operation}");
+        }
+
+        if (kind is EditOperationKind.Modify or EditOperationKind.Remove or EditOperationKind.Move
+            && string.IsNullOrWhiteSpace(body.NodeId))
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", "nodeId は必須です。");
+        }
+
+        var result = await backend.ApplyEditAsync(
+            new EditRequest(kind, body.ExpectedRevision, body.NodeId, body.ParentNodeId, body.XmlFragment, body.Cascade),
+            cancellationToken, AuditActor).ConfigureAwait(false);
+
+        return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.EditResponse(
+            result.Revision, backend.CanUndo, backend.CanRedo, diagnostics)));
+    }
+
+    private static async Task<IResult> UndoAsync(UaetherBackend backend, CancellationToken cancellationToken)
+    {
+        if (!backend.CanUndo)
+        {
+            return ApiError.ToProblem("EDIT_NOT_SUPPORTED", "取り消し可能な編集がありません。");
+        }
+
+        var result = await backend.UndoAsync(cancellationToken, AuditActor).ConfigureAwait(false);
+        return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.EditResponse(
+            result.Revision, backend.CanUndo, backend.CanRedo, diagnostics)));
+    }
+
+    private static async Task<IResult> RedoAsync(UaetherBackend backend, CancellationToken cancellationToken)
+    {
+        if (!backend.CanRedo)
+        {
+            return ApiError.ToProblem("EDIT_NOT_SUPPORTED", "やり直し可能な編集がありません。");
+        }
+
+        var result = await backend.RedoAsync(cancellationToken, AuditActor).ConfigureAwait(false);
+        return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.EditResponse(
+            result.Revision, backend.CanUndo, backend.CanRedo, diagnostics)));
+    }
+
+    private static async Task<IResult> WriteAsync(
+        UaetherBackend backend,
+        ApiContracts.WriteRequestBody body,
+        CancellationToken cancellationToken)
+    {
+        if (!NodeId.TryParse(body.NodeId, out var nodeId))
+        {
+            return ApiError.ToProblem("NODE_NOT_FOUND", $"NodeId を解釈できません: {body.NodeId}");
+        }
+
+        if (body.Value is null)
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", "value は必須です。");
+        }
+
+        var statusCode = await backend.WriteAsync(
+            nodeId, CoerceValue(body.Value), cancellationToken, AuditActor).ConfigureAwait(false);
+
+        // UA の Bad は業務結果であって HTTP の失敗ではない（gRPC も status を返すだけ）。
+        // UI 側は severity で色分けする（→ §9.1「書き込みは確認付き」）。
+        return Results.Ok(new ApiContracts.WriteResultDto(
+            nodeId.ToString(), (uint)statusCode.Code, ApiContracts.SeverityOf(statusCode)));
+    }
+
+    private static async Task<IResult> CallMethodAsync(
+        UaetherBackend backend,
+        ApiContracts.WriteRequestBody body,
+        CancellationToken cancellationToken)
+    {
+        if (!NodeId.TryParse(body.NodeId, out var nodeId))
+        {
+            return ApiError.ToProblem("NODE_NOT_FOUND", $"NodeId を解釈できません: {body.NodeId}");
+        }
+
+        var statusCode = await backend.CallMethodAsync(nodeId, cancellationToken, AuditActor).ConfigureAwait(false);
+        return Results.Ok(new ApiContracts.CallResultDto(
+            nodeId.ToString(), (uint)statusCode.Code, ApiContracts.SeverityOf(statusCode)));
+    }
+
+    private static async Task<IResult> ConnectDeviceAsync(
+        UaetherBackend backend,
+        string deviceId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await backend.ConnectDeviceAsync(deviceId, cancellationToken, AuditActor).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ApiError.ToProblem("UNAVAILABLE", ex.Message);
+        }
+
+        return Results.Ok(backend.GetDevices().Select(d => d.ToDto()).ToArray());
+    }
+
+    private static async Task<IResult> DisconnectDeviceAsync(
+        UaetherBackend backend,
+        string deviceId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await backend.DisconnectDeviceAsync(deviceId, cancellationToken, AuditActor).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ApiError.ToProblem("UNAVAILABLE", ex.Message);
+        }
+
+        return Results.Ok(backend.GetDevices().Select(d => d.ToDto()).ToArray());
+    }
+
+    private static bool TryParseNodeIds(string? raw, out IReadOnlyList<NodeId> nodeIds, out string? error)
+    {
+        nodeIds = [];
+        error = null;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            error = "nodeIds が空です。";
+            return false;
+        }
+
+        var parsed = new List<NodeId>();
+        foreach (var token in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!NodeId.TryParse(token, out var nodeId))
+            {
+                error = $"NodeId を解釈できません: {token}";
+                return false;
+            }
+
+            parsed.Add(nodeId);
+        }
+
+        if (parsed.Count == 0)
+        {
+            error = "nodeIds が空です。";
+            return false;
+        }
+
+        nodeIds = parsed;
+        return true;
+    }
+
+    private static bool TryParseOperationKind(string? operation, out EditOperationKind kind)
+    {
+        kind = operation?.Trim().ToLowerInvariant() switch
+        {
+            "add" => EditOperationKind.Add,
+            "modify" => EditOperationKind.Modify,
+            "remove" => EditOperationKind.Remove,
+            "move" => EditOperationKind.Move,
+            _ => (EditOperationKind)(-1),
+        };
+        return kind != (EditOperationKind)(-1);
+    }
+
+    /// <summary>JSON で受け取った値を UA 側が期待する CLR 型へ寄せる（数値は double、真偽は bool）。</summary>
+    /// <param name="value">リクエストボディの値。</param>
+    /// <returns>書き込み用的な値。</returns>
+    private static object CoerceValue(object value) => value switch
+    {
+        System.Text.Json.JsonElement json when json.ValueKind == System.Text.Json.JsonValueKind.Number
+            => json.TryGetInt64(out var l) ? (object)(int)l : json.GetDouble(),
+        System.Text.Json.JsonElement json when json.ValueKind == System.Text.Json.JsonValueKind.True => true,
+        System.Text.Json.JsonElement json when json.ValueKind == System.Text.Json.JsonValueKind.False => false,
+        System.Text.Json.JsonElement json when json.ValueKind == System.Text.Json.JsonValueKind.String => json.GetString() ?? string.Empty,
+        _ => value,
+    };
+}

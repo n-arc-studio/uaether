@@ -1,0 +1,282 @@
+using Uaether.AddressSpace;
+using Uaether.Core;
+using Uaether.Drivers.Abstractions;
+
+namespace Uaether.Host.Web;
+
+/// <summary>REST / SignalR の共通 DTO（→ Issue #54 / UIUX.md B1）。</summary>
+/// <remarks>
+/// 型は gRPC（<c>uaether/api.proto</c>）と同じ意味を持たせ、クライアント差し替えで意味が変わらないようにする
+/// （→ DESIGN.md §12.3「Godot と同一の API を使い機能の正本を分けない」）。
+/// </remarks>
+public static class ApiContracts
+{
+    /// <summary>診断 1 件（→ §5.3.1 の Diagnostic）。</summary>
+    /// <param name="Severity">重大度（<c>info</c> / <c>warning</c> / <c>error</c>）。</param>
+    /// <param name="Code">安定した文字列コード。</param>
+    /// <param name="Message">メッセージ（en フォールバック）。</param>
+    /// <param name="Path">該当ノード ID（無ければ null、編集画面でジャンプ可能にする）。</param>
+    public sealed record DiagnosticDto(string Severity, string Code, string Message, string? Path);
+
+    /// <summary>エラーモデル（→ §5.3.1 の UaetherError と 1:1）。</summary>
+    /// <param name="Code">安定した文字列コード（クライアントの分岐に使う）。</param>
+    /// <param name="MessageKey">i18n キー（→ §12.7.2）。</param>
+    /// <param name="Message">en フォールバックのメッセージ。</param>
+    /// <param name="Diagnostics">検証診断（検証系エラーのみ載る）。</param>
+    public sealed record ApiErrorDto(string Code, string MessageKey, string Message, IReadOnlyList<DiagnosticDto> Diagnostics);
+
+    /// <summary>ライブ値 1 件。</summary>
+    /// <param name="NodeId">ノード ID（<c>ns=1;i=5001</c> 表記）。</param>
+    /// <param name="Value">変換後の値（構造体などは JSON に正規化）。</param>
+    /// <param name="StatusCode">UA ステータスコードの数値。</param>
+    /// <param name="Severity">品質の粒度（<c>good</c> / <c>uncertain</c> / <c>bad</c>、UI の色分け用）。</param>
+    /// <param name="SourceTimestamp">ソースタイムスタンプ。</param>
+    /// <param name="ServerTimestamp">サーバータイムスタンプ。</param>
+    public sealed record LiveValueDto(
+        string NodeId,
+        object? Value,
+        uint StatusCode,
+        string Severity,
+        DateTimeOffset SourceTimestamp,
+        DateTimeOffset ServerTimestamp);
+
+    /// <summary>ノード宣言のスナップショット。</summary>
+    /// <param name="NodeId">ノード ID。</param>
+    /// <param name="BrowseName">BrowseName。</param>
+    /// <param name="DisplayName">表示名。</param>
+    /// <param name="NodeClass">ノードクラス（<c>variable</c> 等の小文字）。</param>
+    /// <param name="ParentNodeId">親ノード ID（ルートは null）。</param>
+    /// <param name="DataType">データ型（Variable のみ）。</param>
+    /// <param name="AccessLevel">アクセスレベルのフラグ名（<c>CurrentRead|CurrentWrite</c>）。</param>
+    /// <param name="DeviceId">割当デバイス ID（未割当は null）。</param>
+    /// <param name="Unit">単位記号（EngineeringUnits、未宣言は null → Issue #71）。</param>
+    public sealed record NodeDto(
+        string NodeId,
+        string BrowseName,
+        string DisplayName,
+        string NodeClass,
+        string? ParentNodeId,
+        string? DataType,
+        string AccessLevel,
+        string? DeviceId,
+        string? Unit);
+
+    /// <summary>ライブ値表（ノード宣言 + 最新値）。</summary>
+    /// <param name="Revision">アドレス空間リビジョン。</param>
+    /// <param name="Nodes">ノード一覧。</param>
+    public sealed record LiveNodesDto(int Revision, IReadOnlyList<NodeDto> Nodes);
+
+    /// <summary>デバイス状態。</summary>
+    /// <param name="DeviceId">デバイス ID。</param>
+    /// <param name="Protocol">ドライバプロトコル。</param>
+    /// <param name="DisplayName">表示名。</param>
+    /// <param name="State">接続状態（<c>connected</c> / <c>connecting</c> / <c>disconnected</c> / <c>error</c> / <c>disabled</c>）。</param>
+    /// <param name="NodeCount">割当ノード数。</param>
+    public sealed record DeviceDto(
+        string DeviceId,
+        string Protocol,
+        string DisplayName,
+        string State,
+        int NodeCount);
+
+    /// <summary>診断スナップショット（→ §12.1）。</summary>
+    /// <param name="StartTime">起動時刻。</param>
+    /// <param name="Uptime">稼働時間。</param>
+    /// <param name="WorkingSetMb">ワーキングセット（MB）。</param>
+    /// <param name="DeviceTotal">デバイス総数。</param>
+    /// <param name="DeviceOnline">接続済みデバイス数。</param>
+    /// <param name="NodeCount">ノード数。</param>
+    /// <param name="Revision">アドレス空間リビジョン。</param>
+    /// <param name="UaServerRunning">OPC UA サーバー起動中か。</param>
+    /// <param name="SessionCount">アクティブセッション数。</param>
+    /// <param name="MonitoredItemCount">アクティブ MonitoredItem 数。</param>
+    /// <param name="IsReady">レディネス（→ §12.1）。</param>
+    public sealed record DiagnosticsDto(
+        DateTimeOffset StartTime,
+        TimeSpan Uptime,
+        double WorkingSetMb,
+        int DeviceTotal,
+        int DeviceOnline,
+        int NodeCount,
+        int Revision,
+        bool UaServerRunning,
+        int SessionCount,
+        int MonitoredItemCount,
+        bool IsReady);
+
+    /// <summary>アドレス空間+xml。</summary>
+    /// <param name="Revision">リビジョン（編集時の楽観的ロックに使う）。</param>
+    /// <param name="Xml">糖衣 XML（編集対象の正本）。</param>
+    /// <param name="Diagnostics">現状の検証診断。</param>
+    public sealed record AddressSpaceDto(int Revision, string Xml, IReadOnlyList<DiagnosticDto> Diagnostics);
+
+    /// <summary>XML 検証リクエスト。</summary>
+    /// <param name="Xml">検証する糖衣 XML。</param>
+    public sealed record ValidateRequest(string Xml);
+
+    /// <summary>検証結果。</summary>
+    /// <param name="Valid">error 診断が無いか。</param>
+    /// <param name="Diagnostics">全診断。</param>
+    public sealed record ValidateResponse(bool Valid, IReadOnlyList<DiagnosticDto> Diagnostics);
+
+    /// <summary>インポートリクエスト（→ Issue #11）。</summary>
+    /// <param name="Content">XML 本文（NodeSet2 はルート要素で自動判別）。</param>
+    /// <param name="DryRun">検証のみで適用しないか。</param>
+    public sealed record ImportRequest(string Content, bool DryRun);
+
+    /// <summary>編集リクエスト（楽観的ロック必須、→ §5.3.1）。</summary>
+    /// <param name="Operation"><c>add</c> / <c>modify</c> / <c>remove</c> / <c>move</c>。</param>
+    /// <param name="ExpectedRevision">期待する現リビジョン。不一致は <c>409 REVISION_CONFLICT</c>。</param>
+    /// <param name="NodeId">対象ノード ID（add では不要）。</param>
+    /// <param name="ParentNodeId">add の親 / move の新親。</param>
+    /// <param name="XmlFragment">add / modify の糖衣 XML 断片。</param>
+    /// <param name="Cascade">remove で子を cascade 削除するか。</param>
+    public sealed record EditRequestBody(
+        string Operation,
+        int ExpectedRevision,
+        string? NodeId,
+        string? ParentNodeId,
+        string? XmlFragment,
+        bool Cascade);
+
+    /// <summary>編集系エンドポイントの結果（ApplyEdit / Undo / Redo）。</summary>
+    /// <param name="Revision">適用後のリビジョン。</param>
+    /// <param name="CanUndo">取り消し可能か。</param>
+    /// <param name="CanRedo">やり直し可能か。</param>
+    /// <param name="Diagnostics">警告診断（error はエラーレスポンスになるためここには来ない）。</param>
+    public sealed record EditResponse(
+        int Revision,
+        bool CanUndo,
+        bool CanRedo,
+        IReadOnlyList<DiagnosticDto> Diagnostics);
+
+    /// <summary>書き込みリクエスト。</summary>
+    /// <param name="NodeId">対象ノード ID。</param>
+    /// <param name="Value">書込む値（JSON。スキーマ・レンジ検証は Issue #59 で UI 側と共通化する）。</param>
+    public sealed record WriteRequestBody(string NodeId, object? Value);
+
+    /// <summary>書き込み結果。</summary>
+    /// <param name="NodeId">対象ノード ID。</param>
+    /// <param name="StatusCode">UA ステータスコードの数値（<c>0</c> で Good）。</param>
+    /// <param name="Severity">品質の粒度。</param>
+    public sealed record WriteResultDto(string NodeId, uint StatusCode, string Severity);
+
+    /// <summary>メソッド実行結果。</summary>
+    /// <param name="NodeId">Method ノード ID。</param>
+    /// <param name="StatusCode">UA ステータスコードの数値。</param>
+    /// <param name="Severity">品質の粒度。</param>
+    public sealed record CallResultDto(string NodeId, uint StatusCode, string Severity);
+
+    /// <summary>インポート結果（→ Issue #11 の差分集計）。</summary>
+    /// <param name="Revision">適用後のリビジョン（dryRun では現リビジョン）。</param>
+    /// <param name="Added">新規追加ノード数。</param>
+    /// <param name="Modified">置換ノード数。</param>
+    /// <param name="Skipped">現モデルにあって新モデルにないノード数。</param>
+    /// <param name="Diagnostics">検証診断。</param>
+    public sealed record ImportResultDto(
+        int Revision,
+        int Added,
+        int Modified,
+        int Skipped,
+        IReadOnlyList<DiagnosticDto> Diagnostics);
+
+    /// <summary>ライブ値プッシュ（SignalR <c>ValuesChanged</c>）。</summary>
+    /// <param name="Values">更新された値。</param>
+    public sealed record ValuesChangedEvent(IReadOnlyList<LiveValueDto> Values);
+
+    /// <summary>アドレス空間変更プッシュ（SignalR <c>AddressSpaceChanged</c>）。</summary>
+    /// <param name="Revision">新リビジョン。</param>
+    public sealed record AddressSpaceChangedEvent(int Revision);
+
+    /// <summary>デバイス状態プッシュ（SignalR <c>DevicesChanged</c>、→ UIUX.md V2）。</summary>
+    /// <param name="Devices">全デバイスの最新状態。</param>
+    public sealed record DevicesChangedEvent(IReadOnlyList<DeviceDto> Devices);
+
+    /// <summary>内部診断 → DTO。</summary>
+    /// <param name="diagnostic">内部診断。</param>
+    /// <returns>DTO。</returns>
+    public static DiagnosticDto ToDto(this Diagnostic diagnostic) => new(
+        diagnostic.Severity switch
+        {
+            DiagnosticSeverity.Error => "error",
+            DiagnosticSeverity.Warning => "warning",
+            _ => "info",
+        },
+        diagnostic.Code,
+        diagnostic.Message,
+        diagnostic.NodeId?.ToString());
+
+    /// <summary>内部ライブ値 → DTO。</summary>
+    /// <param name="nodeId">ノード ID。</param>
+    /// <param name="value">内部の値。</param>
+    /// <returns>DTO。</returns>
+    public static LiveValueDto ToDto(this NodeId nodeId, DataValue value) => new(
+        nodeId.ToString(),
+        NormalizeValue(value.Value),
+        (uint)value.StatusCode.Code,
+        SeverityOf(value.StatusCode),
+        value.SourceTimestamp,
+        value.ServerTimestamp);
+
+    /// <summary>ノード宣言 → DTO。</summary>
+    /// <param name="entry">ノード宣言。</param>
+    /// <returns>DTO。</returns>
+    public static NodeDto ToDto(this NodeEntry entry) => new(
+        entry.NodeId.ToString(),
+        entry.BrowseName.ToString(),
+        entry.DisplayName.Text,
+        entry.NodeClass.ToString().ToLowerInvariant(),
+        entry.ParentNodeId?.ToString(),
+        entry.DataType,
+        entry.AccessLevel.ToString(),
+        entry.DriverMapping?.DeviceId ?? entry.DeviceId,
+        entry.EngineeringUnits?.Symbol);
+
+    /// <summary>デバイス状態 → DTO。</summary>
+    /// <param name="status">内部のデバイス状態。</param>
+    /// <returns>DTO。</returns>
+    public static DeviceDto ToDto(this DeviceStatus status) => new(
+        status.DeviceId,
+        status.Protocol,
+        status.DisplayName,
+        status.State.ToString().ToLowerInvariant(),
+        status.NodeCount);
+
+    /// <summary>バックエンド診断 → DTO。</summary>
+    /// <param name="diagnostics">内部の診断スナップショット。</param>
+    /// <param name="isReady">レディネス。</param>
+    /// <returns>DTO。</returns>
+    public static DiagnosticsDto ToDto(this BackendDiagnostics diagnostics, bool isReady) => new(
+        diagnostics.StartTime,
+        DateTimeOffset.UtcNow - diagnostics.StartTime,
+        Math.Round(diagnostics.WorkingSetMb, 1),
+        diagnostics.DeviceTotal,
+        diagnostics.DeviceOnline,
+        diagnostics.NodeCount,
+        diagnostics.Revision,
+        diagnostics.UaServerRunning,
+        diagnostics.SessionCount,
+        diagnostics.MonitoredItemCount,
+        isReady);
+
+    /// <summary>UA ステータスコードを UI が扱いやすい 3 段階にする。</summary>
+    /// <param name="statusCode">UA ステータスコード。</param>
+    /// <returns><c>good</c> / <c>uncertain</c> / <c>bad</c>。</returns>
+    public static string SeverityOf(StatusCode statusCode) =>
+        statusCode.IsGoodSeverity ? "good" : statusCode.IsUncertainSeverity ? "uncertain" : "bad";
+
+    /// <summary>
+    /// 構造体・配列など JSON シリアライズで型情報が飛ぶ値を、UI で扱える JSON に正規化する。
+    /// gRPC 側の <c>value_json</c> フォールバックと同じ思想（→ GrpcMapping.ToProto）。
+    /// </summary>
+    /// <param name="value">内部の値。</param>
+    /// <returns>System.Text.Json でそのまま出せる値。</returns>
+    private static object? NormalizeValue(object? value) => value switch
+    {
+        null => null,
+        bool or string or byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal => value,
+        DateTimeOffset or DateTime => value.ToString(),
+        Enum e => e.ToString(),
+        _ => System.Text.Json.JsonSerializer.SerializeToNode(value),
+    };
+}
