@@ -48,6 +48,7 @@ public static class ApiContracts
     /// <param name="ParentNodeId">親ノード ID（ルートは null）。</param>
     /// <param name="DataType">データ型（Variable のみ）。</param>
     /// <param name="AccessLevel">アクセスレベルのフラグ名（<c>CurrentRead|CurrentWrite</c>）。</param>
+    /// <param name="ValueRank">ValueRank（0=配列でない / 1..n=次元数、→ §4.5.1 / Issue #64）。</param>
     /// <param name="DeviceId">割当デバイス ID（未割当は null）。</param>
     /// <param name="Unit">単位記号（EngineeringUnits、未宣言は null → Issue #71）。</param>
     public sealed record NodeDto(
@@ -58,6 +59,7 @@ public static class ApiContracts
         string? ParentNodeId,
         string? DataType,
         string AccessLevel,
+        int ValueRank,
         string? DeviceId,
         string? Unit);
 
@@ -178,6 +180,24 @@ public static class ApiContracts
         bool CanRedo,
         IReadOnlyList<DiagnosticDto> Diagnostics);
 
+    /// <summary>ノード属性の部分更新リクエスト（→ Issue #64 / UIUX.md §7 A1）。</summary>
+    /// <remarks>null のフィールドは変更なし。ValueRank は 0 で「配列でない」を明示（子要素＝DriverMapping は保持される）。</remarks>
+    /// <param name="ExpectedRevision">期待する現リビジョン。不一致は <c>409 REVISION_CONFLICT</c>。</param>
+    /// <param name="BrowseName">BrowseName（変更時のみ）。</param>
+    /// <param name="DisplayName">DisplayName（変更時のみ）。</param>
+    /// <param name="NodeClass">NodeClass（変更時のみ）。</param>
+    /// <param name="DataType">Variable の DataType（変更時のみ）。</param>
+    /// <param name="AccessLevel">Variable の AccessLevel（<c>CurrentRead|CurrentWrite</c>、変更時のみ）。</param>
+    /// <param name="ValueRank">ValueRank（0=配列でない / 1..n=次元数、変更時のみ）。</param>
+    public sealed record NodeAttributesRequest(
+        int ExpectedRevision,
+        string? BrowseName,
+        string? DisplayName,
+        string? NodeClass,
+        string? DataType,
+        string? AccessLevel,
+        int? ValueRank);
+
     /// <summary>書き込みリクエスト。</summary>
     /// <param name="NodeId">対象ノード ID。</param>
     /// <param name="Value">書込む値（JSON。スキーマ・レンジ検証は Issue #59 で UI 側と共通化する）。</param>
@@ -293,6 +313,7 @@ public static class ApiContracts
         entry.ParentNodeId?.ToString(),
         entry.DataType,
         entry.AccessLevel.ToString(),
+        entry.ValueRank,
         entry.DriverMapping?.DeviceId ?? entry.DeviceId,
         entry.EngineeringUnits?.Symbol);
 
