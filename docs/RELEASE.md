@@ -213,4 +213,20 @@ wix msi validate artifacts/release/uaether-1.2.3-win-x64.msi -sice ICE38
 | 署名 | Ed25519 署名と自己検証に成功。生成した `update-manifest.json` は `ajv`（draft 2020-12）でスキーマ検証済み |
 | テスト | `dotnet test uaether.slnx -c Release` 402 件成功（`DataPathsTests` 6 件を含む） |
 
-タグ push による本番パイプラインの実走はまだ行っていない。
+タグ push による本番パイプラインは **v0.2.0-canary.4 で実走済み**（run 52745789504・全ジョブ成功）。
+
+- GitHub Release: `uaether-0.2.0-canary.4-win-x64.msi`（41.6 MB）/
+  `uaether-0.2.0-canary.4-linux-x86_64.AppImage`（47.2 MB）/ `SHA256SUMS.txt`
+- Docker: `ghcr.io/n-arc-studio/uaether:0.2.0-canary.4`（linux/amd64）
+- `UAETHER_UPDATE_SIGNING_KEY` 未設定のため `update-manifest.json` / `.sig` は未生成
+  （警告を出してスキップする仕様。自動更新チャネルを使う場合はシークレットを設定する）
+
+### 実走で判明した修正（v0.2.0-canary.2 / .3 で失敗）
+
+- `release` ジョブに `GH_TOKEN`（`secrets.GITHUB_TOKEN`）が必要。未設定だと `gh` が exit 4 で失敗する
+- `gh release create "${args[@]}"` の `args` に `create` を含めていたため位置引数が 1 つずれ、
+  タグ名がアセット glob として解釈され `no matches found for \`v...\`` で失敗していた
+  （`args` はタグ始まりにし、サブコマンドは呼び出し側で与える）
+- ubuntu ランナーでの Modbus 切断シナリオ（`DeviceDisconnect_MonitoredItemReceivesBadQuality`）の
+  flaky を修正（→ [progress/D7-integration-test.md](progress/D7-integration-test.md)）
+

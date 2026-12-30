@@ -1,6 +1,6 @@
 # uaether 実装進捗
 
-最終更新: 2026-12-30（リリースパイプライン構築: MSI / AppImage / Docker / 署名付き配信マニフェスト）
+最終更新: 2026-12-30（リリースパイプライン実走: v0.2.0-canary.4 で MSI / AppImage / Docker を公開）
 
 Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/` 配下の個別ファイルに記載する。
 設計の根拠は [DESIGN.md](DESIGN.md)、ライセンス方針は [LICENSE_POLICY.md](../LICENSE_POLICY.md)。
@@ -21,7 +21,7 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 | D6 | appsettings の設定スキーマ | ✅ 完了（JSON Schema + 起動時検証） | [progress/D6-appsettings-schema.md](progress/D6-appsettings-schema.md) |
 | D7 | エンドツーエンド統合テスト | ✅ 完了（Phase 1 出口条件、コア + 横断 5 シナリオ） | [progress/D7-integration-test.md](progress/D7-integration-test.md) |
 | E | 軽微な技術的残課題（ライセンスチェック） | ✅ 完了 | [progress/E-misc.md](progress/E-misc.md) |
-| R | リリースパイプライン（MSI / AppImage / Docker / 署名付きマニフェスト） | ✅ 完了（タグ push での実走は未実施） | [RELEASE.md](RELEASE.md) |
+| R | リリースパイプライン（MSI / AppImage / Docker / 署名付きマニフェスト） | ✅ 完了（v0.2.0-canary.4 でタグ push 実走済み） | [RELEASE.md](RELEASE.md) |
 | 21 | Event 型 / EventFilter / Retain / Alarm & Condition / ヒストリカルイベント（Phase 4 先行実装） | 🟡 実装・テスト済み（ConditionRefresh / 履歴ページングは残課題） | [progress/21-events.md](progress/21-events.md) |
 
 ## 検証状態
@@ -53,7 +53,8 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
   AppImage 47.2 MB（Linux コンテナでビルドし `--appimage-extract-and-run` で `/healthz`・`/readyz`・4840 リッスン・
   `UAETHER_DATA_HOME` へのデータ書込みを確認）、Docker イメージ（非 root・HEALTHCHECK healthy・データは `/app/data` に集約）。
   `build/sign-release.ps1` の Ed25519 署名は生成時の自己検証と `update-manifest.schema.json` 検証に合格。
-  **タグ push による本番パイプラインの実走は未実施**。詳細は [RELEASE.md](RELEASE.md)
+  **タグ push による本番パイプラインは v0.2.0-canary.4 で実走済み**（MSI / AppImage / SHA256SUMS を
+  GitHub Release、イメージを ghcr.io に公開。`UAETHER_UPDATE_SIGNING_KEY` 未設定のため署名マニフェストのみスキップ）。詳細は [RELEASE.md](RELEASE.md)
 
 ## 次に取り組む順
 
