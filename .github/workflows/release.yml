@@ -298,7 +298,7 @@ jobs:
           INPUT_DRAFT: ${{ github.event.inputs.draft }}
         run: |
           set -euo pipefail
-          args=(create "$TAG"
+          args=("$TAG"
                 --target "$GITHUB_SHA"
                 --title "uaether $VERSION"
                 --notes-file artifacts/release-notes.md)
