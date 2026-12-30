@@ -1,0 +1,25 @@
+# Docker ビルドコンテキストの除外（→ docs/RELEASE.md）
+# ビルドに不要なものは送らない（コンテキスト転送時間とキャッシュ失効を防ぐ）
+
+.git/
+.github/
+.vscode/
+.config/
+
+**/bin/
+**/obj/
+artifacts/
+TestResults/
+coverage/
+
+docs/
+tests/
+web/
+client/
+schemas/samples/
+
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.user

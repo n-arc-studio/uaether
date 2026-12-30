@@ -170,7 +170,11 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         _resourceGuard = resourceGuard;
         _authorization = authorization;
         _schemaPath = Path.Combine(AppContext.BaseDirectory, "schemas", "uaether-sugar.xsd");
-        _nodeIdMapPath = configuration["Uaether:AddressSpace:NodeIdMapPath"];
+        // 未設定なら永続化しない（従来どおり）。相対指定は実行ファイル基準に解決する（→ DataPaths）
+        var configuredNodeIdMapPath = configuration["Uaether:AddressSpace:NodeIdMapPath"];
+        _nodeIdMapPath = string.IsNullOrWhiteSpace(configuredNodeIdMapPath)
+            ? null
+            : DataPaths.Resolve(configuredNodeIdMapPath, "nodeidmap.json");
         if (!string.IsNullOrWhiteSpace(_nodeIdMapPath))
         {
             // 自動採番の進みを復元し、再起動後の NodeId 巻き戻りを防ぐ（→ Issue #5 / §4.1.3）
@@ -990,11 +994,24 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
 
     private async Task StartUaServerAsync(AddressSpaceModel model, CancellationToken cancellationToken)
     {
+        var serverSection = _configuration.GetSection("Uaether:Server");
         var serverOptions = new UaetherServerOptions { BaseAddresses = [] };
-        _configuration.GetSection("Uaether:Server").Bind(serverOptions);
+        serverSection.Bind(serverOptions);
         if (serverOptions.BaseAddresses.Length == 0)
         {
             serverOptions.BaseAddresses = ["opc.tcp://localhost:4840/uaether"];
+        }
+
+        // PKI とイベント履歴は未設定時にカレントディレクトリ基準だとサービス起動で別場所に書かれるため、
+        // データルート基準で解決する（→ docs/RELEASE.md）
+        if (string.IsNullOrWhiteSpace(serverSection["PkiRootPath"]))
+        {
+            serverOptions.PkiRootPath = Path.Combine(DataPaths.DataRoot, "pki");
+        }
+
+        if (serverOptions.EventHistoryPath is { } configuredHistoryPath)
+        {
+            serverOptions.EventHistoryPath = DataPaths.Resolve(configuredHistoryPath, configuredHistoryPath);
         }
 
         var eventHistory = serverOptions.EventHistoryPath is { } historyPath

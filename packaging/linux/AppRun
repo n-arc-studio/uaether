@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# uaether AppImage ランチャー（→ docs/RELEASE.md）
+#
+# AppImage は読み取り専用の squashfs にマウントされて実行されるため、データファイル
+# （監査ログ / 秘密情報 / NodeId マップ / PKI）を AppDir 内に書くと失敗する。
+# XDG データディレクトリへ退避するため、データルートを指定してから起動する。
+# UAETHER_DATA_HOME で置き場を変えられる（未指定なら XDG_DATA_HOME 基準）。
+set -eu
+
+APPDIR="$(dirname "$(readlink -f "$0")")"
+export APPDIR
+
+# ICU などの共有ライブラリを AppDir 内から探す
+export LD_LIBRARY_PATH="${APPDIR}/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+DATA_HOME="${UAETHER_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/uaether}"
+mkdir -p "$DATA_HOME"
+
+# データルートを一括指定する。監査ログ・秘密情報・NodeId マップ・PKI・データ保護キーは
+# このディレクトリ基準で解決される（個々の Uaether__*:*Path は相対指定ならここからの相対、
+# 絶対指定ならそのまま）。
+export Uaether__DataRoot="$DATA_HOME"
+
+# .NET コンテナイメージ由来の ASPNETCORE_HTTP_PORTS=8080 を継承すると待ち受けポートがずれるため、
+# 明示的に既定値を決める。既定は localhost のみ（外部公開は ASPNETCORE_URLS で指定する）。
+export ASPNETCORE_URLS="${ASPNETCORE_URLS:-http://localhost:5000}"
+
+exec "${APPDIR}/usr/bin/Uaether.Host" "$@"

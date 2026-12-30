@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Serilog;
 using Uaether.Audit;
 using Uaether.Host;
@@ -5,13 +8,54 @@ using Uaether.Host.Components;
 using Uaether.Security;
 using Uaether.Server;
 
-var builder = WebApplication.CreateBuilder(args);
+// 既定のコンテンツルートはカレントディレクトリになる。Windows サービス（CWD が C:\Windows\System32）や
+// AppImage（CWD が起動時の任意ディレクトリ）ではインストール先の appsettings.json が見つからないため、
+// カレントに無いときだけ実行ファイルのディレクトリをコンテンツルートにする（→ docs/RELEASE.md）。
+var currentDirectory = Directory.GetCurrentDirectory();
+var contentRoot = File.Exists(Path.Combine(currentDirectory, "appsettings.json"))
+    ? currentDirectory
+    : AppContext.BaseDirectory;
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = contentRoot,
+});
+
+// MSI でインストールした Windows サービス（サービス名 "uaether"）として起動したときはライフタイムを
+// Windows サービスに切り替える。コンソール起動では従来どおり。サービス名は packaging/windows/uaether.wxs
+// の ServiceInstall と一致させる必要がある（→ docs/RELEASE.md）。
+if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+{
+    builder.Host.UseWindowsService(static options => options.ServiceName = "uaether");
+}
+
+// データルート（監査ログ・秘密情報・PKI などの置き場）を決める。優先順は
+// 設定 `Uaether:DataRoot`（AppImage とコンテナは起動スクリプトが渡す）＞ Windows サービス既定の
+// ProgramData\uaether（Program Files に書かせないため）＞ 実行ファイル基準の data（→ docs/RELEASE.md）。
+var configuredDataRoot = builder.Configuration["Uaether:DataRoot"];
+if (!string.IsNullOrWhiteSpace(configuredDataRoot))
+{
+    DataPaths.SetDataRoot(configuredDataRoot);
+}
+else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && WindowsServiceHelpers.IsWindowsService())
+{
+    DataPaths.SetDataRoot(
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "uaether"));
+}
 
 builder.Host.UseSerilog((context, configuration) =>
     configuration.ReadFrom.Configuration(context.Configuration));
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddGrpc();
+
+// データ保護キー（Antiforgery・認証クッキー等）は既定ではユーザープロファイル配下に作られる。
+// Windows サービス・AppImage・コンテナではプロファイルが不安定で再起動ごとに失われるため、
+// 他のデータと同じデータルート配下に永続化する（→ docs/RELEASE.md）。
+var dataProtectionKeysPath = DataPaths.Resolve(null, "dp-keys");
+Directory.CreateDirectory(dataProtectionKeysPath);
+builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 
 // 設定の起動時検証（→ Issue #12 / §7.2）。不正設定は起動直後に明確なエラーで落とす
 var configErrors = UaetherConfigValidator.Validate(builder.Configuration);
@@ -25,7 +69,7 @@ if (configErrors.Count > 0)
 }
 
 // 監査ログ基盤（→ Issue #3 / §9.3）。書込み/設定変更/Method 監査は無効化できないため既定で有効
-var auditPath = builder.Configuration["Uaether:Audit:Path"] ?? Path.Combine(AppContext.BaseDirectory, "data", "audit.db");
+var auditPath = DataPaths.Resolve(builder.Configuration["Uaether:Audit:Path"], "audit.db");
 builder.Services.AddSingleton<IAuditStore>(new SqliteAuditStore(
     auditPath,
     new SqliteAuditStoreOptions
@@ -52,9 +96,9 @@ builder.Services.AddSingleton(securityOptions);
 builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddSingleton<IAuthorizationService>(static sp =>
     sp.GetRequiredService<SecurityOptions>().BuildAuthorizationService());
-var keyFilePath = securityOptions.KeyFilePath ?? Path.Combine(AppContext.BaseDirectory, "data", "uaether.key");
-var secretStorePath = securityOptions.SecretStorePath ?? Path.Combine(AppContext.BaseDirectory, "data", "secrets.json");
-var trustListPath = securityOptions.CertificateTrustListPath ?? Path.Combine(AppContext.BaseDirectory, "data", "cert-trustlist.json");
+var keyFilePath = DataPaths.Resolve(securityOptions.KeyFilePath, "uaether.key");
+var secretStorePath = DataPaths.Resolve(securityOptions.SecretStorePath, "secrets.json");
+var trustListPath = DataPaths.Resolve(securityOptions.CertificateTrustListPath, "cert-trustlist.json");
 var secretProtector = new AesGcmSecretProtector(keyFilePath);
 builder.Services.AddSingleton<ISecretProtector>(secretProtector);
 builder.Services.AddSingleton<ISecretStore>(new FileSecretStore(secretStorePath, secretProtector));

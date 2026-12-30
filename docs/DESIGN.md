@@ -3893,7 +3893,8 @@ MonitoredItem を外部クライアントが購読し、値変更を受け取れ
 
 ### Phase 7：自動配信・アップデート（OTA）
 
-- [ ] リリースマニフェストスキーマ + CI での署名付きビルド
+- [x] リリースマニフェストスキーマ + CI での署名付きビルド（→ [RELEASE.md](RELEASE.md)。`build/sign-release.ps1` が
+      SHA-256 と Ed25519 署名付き `update-manifest.json` を生成し、`release.yml` が MSI / AppImage / Docker を作る）
 - [ ] `Uaether.Update` UpdateAgent（Windows サービス / systemd unit）
 - [ ] ダウンロード（Resume・Range・社内ミラー対応）+ SHA-256 / Ed25519 検証
 - [ ] A/B パーティションとスイッチオーバー、self-check、自動ロールバック

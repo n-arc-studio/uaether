@@ -6,6 +6,10 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "DataRoot": {
+      "type": ["string", "null"],
+      "description": "データファイル（監査ログ・秘密情報・NodeId マップ・PKI・データ保護キー）の置き場。相対パスで指定されたデータ設定はここからの相対になる。未設定時は実行ファイルディレクトリの data（Windows サービスでは ProgramData\\uaether）。→ docs/RELEASE.md"
+    },
     "Server": {
       "type": "object",
       "additionalProperties": false,

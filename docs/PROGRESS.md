@@ -1,6 +1,6 @@
 # uaether 実装進捗
 
-最終更新: 2026-12-29（Issue #21 Event / EventFilter / Retain / Alarm & Condition / ヒストリカルイベント 実装）
+最終更新: 2026-12-30（リリースパイプライン構築: MSI / AppImage / Docker / 署名付き配信マニフェスト）
 
 Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/` 配下の個別ファイルに記載する。
 設計の根拠は [DESIGN.md](DESIGN.md)、ライセンス方針は [LICENSE_POLICY.md](../LICENSE_POLICY.md)。
@@ -21,13 +21,14 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 | D6 | appsettings の設定スキーマ | ✅ 完了（JSON Schema + 起動時検証） | [progress/D6-appsettings-schema.md](progress/D6-appsettings-schema.md) |
 | D7 | エンドツーエンド統合テスト | ✅ 完了（Phase 1 出口条件、コア + 横断 5 シナリオ） | [progress/D7-integration-test.md](progress/D7-integration-test.md) |
 | E | 軽微な技術的残課題（ライセンスチェック） | ✅ 完了 | [progress/E-misc.md](progress/E-misc.md) |
+| R | リリースパイプライン（MSI / AppImage / Docker / 署名付きマニフェスト） | ✅ 完了（タグ push での実走は未実施） | [RELEASE.md](RELEASE.md) |
 | 21 | Event 型 / EventFilter / Retain / Alarm & Condition / ヒストリカルイベント（Phase 4 先行実装） | 🟡 実装・テスト済み（ConditionRefresh / 履歴ページングは残課題） | [progress/21-events.md](progress/21-events.md) |
 
 ## 検証状態
 
 - TFM: net10.0（LTS）へ更新済み（`Directory.Build.props` 一元化 / CI `10.0.x`）
 - ビルド: `dotnet build uaether.slnx` 警告 0・エラー 0
-- テスト: 392 件成功（Core 100 / Audit 14 / Drivers 47 / AddressSpace 66 / Server 78 / Transforms 5 / Host 49 / Integration 5 / Security 28）。
+- テスト: 401 件成功（Core 100 / Audit 14 / Drivers 47 / AddressSpace 66 / Server 78 / Transforms 5 / Host 58 / Integration 5 / Security 28）。
   Integration の 5 件は `Uaether.IntegrationTests`（→ Issue #14 / #47 / #49 / #52）で、
   コアシナリオ 1 件（Modbus TCP スレーブ値変化 → UA MonitoredItem で受信）と横断 4 件
   （Method 方式 A / ApplyEdit Add→Undo / Outbound Clamp Reject / デバイス切断→Bad 品質）。
@@ -37,7 +38,8 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
   AddressSpace の 66 件には NodeSet2 エクスポート／ロードと糖衣⇄NodeSet2 往復テスト 5 件（`Trait("Category","NodeSet2")`、→ Issue #18 / #1）、型ノード検証 8 件（→ Issue #1）、公式 `UANodeSet.xsd` との整合検証 3 件（`Trait("Category","Schema")`、→ Issue #13）を含む。
   Server.Tests の 78 件には `MonitoredItemIntegrationTests` 8 件、`TypeNodeIntegrationTests` 6 件、`CustomTypeNodeIntegrationTests` 7 件、`AuditIntegrationTests` 1 件、`BackpressureIntegrationTests` 2 件（→ Issue #28、Critical で `Bad_ServerTooBusy` 拒否 / Warning で Sampling 間引き）、`AuthorizationIntegrationTests` 4 件（→ Issue #32、匿名 Read のみの Write/Method が `BadUserAccessDenied`、Read+Write+Call で Good）、`EventIntegrationTests` 5 件（→ Issue #21、EventFilter 受信 / `OfType` 絞り込み / Retain 再配信 / `AlarmLimits` 逸脱の条件イベント / `Events = true` 履歴読み取り）を含む。
   Security の 28 件は `Uaether.Security.Tests`（→ Issue #32）で、PBKDF2 ハッシュのラウンドトリップと定数時間検証、認可サービス（Admin 全権 / Read のみは Write 拒否 / 匿名フォールバック）、AES-GCM 秘密保護（平文非混入・鍵欠落 fail-fast）、秘密ストアのマスク表示、証明書信頼ストアの承認フローを検証する。
-  Host.Tests の 49 件には `ResourceMonitorTests` 6 件・`MetricsRendererTests` 2 件（→ Issue #28、水位判定と Prometheus ゲージ出力）を含む。
+  Host.Tests の 58 件には `ResourceMonitorTests` 6 件・`MetricsRendererTests` 2 件（→ Issue #28、水位判定と Prometheus ゲージ出力）、
+  `DataPathsTests` 5 件（→ [RELEASE.md](RELEASE.md)、相対設定パスを実行ファイル基準／サービス時は ProgramData 基準に解決し、絶対パスはそのまま使うこと）を含む。
   Host.Tests の 41 件には gRPC 残課題（→ Issue #9 / #10 / #11）の `GrpcErrorMapperTests`・`CallProgressTrackerTests`・`ImportTests`、NodeIdMap 永続化の再起動シミュレーション 3 件（→ Issue #5）、設定検証 6 件（→ Issue #12）、監査ログ出力 4 件（→ Issue #3）を含む。
   Subscription / MonitoredItem（#20）の subscribe・Deadband・Queue・Sampling 交渉・Delete・Transfer がすべて green。
   型ノード（#1）の HasSubtype 接続・IsAbstract / InverseName / Symmetric 反映がすべて green
@@ -46,6 +48,12 @@ Phase 1 のタスクごとの実施状況。各タスクの詳細は `progress/`
 - ライセンス: `pwsh build/check-licenses.ps1` 49 依存で合格
 - GUI: `dotnet run --project src/Uaether.Host` → `http://localhost:5000` で
   ダッシュボード（ライブ値・メソッド実行）・デバイス接続切替・アドレス空間 XML 編集／適用を確認済み
+- リリース: タグから MSI / AppImage / Docker を生成する `.github/workflows/release.yml` を追加。
+  ローカル検証は MSI 41.6 MB（`wix msi validate -sice ICE38` 合格、サービス登録を Windows Installer COM で確認）、
+  AppImage 47.2 MB（Linux コンテナでビルドし `--appimage-extract-and-run` で `/healthz`・`/readyz`・4840 リッスン・
+  `UAETHER_DATA_HOME` へのデータ書込みを確認）、Docker イメージ（非 root・HEALTHCHECK healthy・データは `/app/data` に集約）。
+  `build/sign-release.ps1` の Ed25519 署名は生成時の自己検証と `update-manifest.schema.json` 検証に合格。
+  **タグ push による本番パイプラインの実走は未実施**。詳細は [RELEASE.md](RELEASE.md)
 
 ## 次に取り組む順
 

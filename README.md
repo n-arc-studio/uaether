@@ -46,6 +46,7 @@ Git 履歴には Apache License 2.0 / BSL 1.1 で公開された版があり、�
 |---|---|
 | [docs/DESIGN.md](docs/DESIGN.md) | 設計書（アーキテクチャ・設計判断） |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | 実装進捗とビルド・実行手順 |
+| [docs/RELEASE.md](docs/RELEASE.md) | リリース / 配布（MSI・AppImage・Docker、タグ運用、署名） |
 | [docs/ADDRESSSPACE.md](docs/ADDRESSSPACE.md) | アドレス空間モデル |
 | [docs/PROTOCOLS.md](docs/PROTOCOLS.md) | プロトコル別実装メモとドライバ対応状況 |
 | [docs/LICENSING.md](docs/LICENSING.md) | 利用条件と権利関係 |

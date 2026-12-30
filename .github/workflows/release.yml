@@ -1,0 +1,307 @@
+name: Release
+
+# タグ v<major>.<minor>.<patch>[-<prerelease>] から配布物をビルドし、GitHub Release と
+# ghcr.io に公開する（→ docs/RELEASE.md）。
+#
+#   v1.2.3            … 安定版（channel=stable、Docker に latest を付与）
+#   v1.2.3-beta.1     … プレリリース（channel=beta）
+#   v1.2.3-alpha.1    … プレリリース（channel=canary）
+#
+# workflow_dispatch はタグを作らずドラフトリリースまで生成する（配布物は push 時のみ ghcr に公開）。
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+      - 'v*.*.*-*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'バージョン（例: 0.2.0 / 0.2.0-beta.1）。workflow_dispatch では必須'
+        required: false
+        default: ''
+      draft:
+        description: 'ドラフトリリースとして作成する'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  version:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      msi-version: ${{ steps.ver.outputs.msi_version }}
+      major: ${{ steps.ver.outputs.major }}
+      minor: ${{ steps.ver.outputs.minor }}
+      channel: ${{ steps.ver.outputs.channel }}
+      is-prerelease: ${{ steps.ver.outputs.is_prerelease }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Resolve version input
+        id: ref
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_VERSION" ]; then
+            echo "ref=$INPUT_VERSION" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo '::error::workflow_dispatch では version を入力してください（例: 0.2.0-beta.1）'
+            exit 1
+          else
+            echo "ref=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+      - name: Compute release metadata
+        id: ver
+        shell: bash
+        run: pwsh -File build/version.ps1 -Ref '${{ steps.ref.outputs.ref }}'
+
+  # ビルド・テスト・ライセンス・スキーマ検証は CI をそのまま再利用する
+  test:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  msi:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish win-x64
+        shell: pwsh
+        run: >-
+          build/publish.ps1 -Rid win-x64 -Version '${{ needs.version.outputs.version }}'
+          -Output artifacts/publish/win-x64
+      - name: Build MSI
+        shell: pwsh
+        run: >-
+          build/build-msi.ps1 -PublishDir artifacts/publish/win-x64
+          -Version '${{ needs.version.outputs.msi-version }}'
+          -Output 'artifacts/release/uaether-${{ needs.version.outputs.version }}-win-x64.msi'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msi
+          path: artifacts/release/*.msi
+          if-no-files-found: error
+          retention-days: 1
+
+  appimage:
+    needs: version
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish linux-x64
+        shell: pwsh
+        run: >-
+          build/publish.ps1 -Rid linux-x64 -Version '${{ needs.version.outputs.version }}'
+          -Output artifacts/publish/linux-x64
+      # appimagetool が起動時に `file` を要求する（ランナーイメージに無い場合があるため保険）
+      - name: Install appimagetool dependencies
+        run: |
+          command -v file >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq file; }
+      - name: Build AppImage
+        shell: pwsh
+        run: >-
+          build/build-appimage.ps1 -PublishDir artifacts/publish/linux-x64
+          -Version '${{ needs.version.outputs.version }}'
+          -Output 'artifacts/release/uaether-${{ needs.version.outputs.version }}-linux-x86_64.AppImage'
+      - name: Smoke test AppImage
+        run: |
+          set -euo pipefail
+          APPIMAGE=artifacts/release/uaether-${{ needs.version.outputs.version }}-linux-x86_64.AppImage
+          chmod +x "$APPIMAGE"
+          # ランナーに FUSE が無いため APPIMAGE_EXTRACT_AND_RUN で展開実行する
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export UAETHER_DATA_HOME="$PWD/.smoke-data"
+          "$APPIMAGE" > smoke.log 2>&1 &
+          pid=$!
+          ok=''
+          for _ in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:5000/healthz >/dev/null 2>&1; then ok='yes'; break; fi
+            sleep 2
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [ -z "$ok" ]; then
+            echo '::error::AppImage が /healthz に応答しません'
+            cat smoke.log
+            exit 1
+          fi
+          # AppRun がデータパスを読み取り専用マウント外（UAETHER_DATA_HOME）へ退避していること
+          test -f "$UAETHER_DATA_HOME/audit.db"
+          test -d "$UAETHER_DATA_HOME/dp-keys"
+          test -d "$UAETHER_DATA_HOME/pki/own"
+          echo "AppImage OK（データ: $UAETHER_DATA_HOME）"
+      - name: AppImage logs
+        if: failure()
+        run: cat smoke.log || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: artifacts/release/*.AppImage
+          if-no-files-found: error
+          retention-days: 1
+
+  docker:
+    needs: version
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v4
+      - name: Docker metadata
+        id: meta
+        if: github.event_name == 'push'
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=latest,enable=${{ needs.version.outputs.is-prerelease == 'false' }}
+      - name: Build (load for smoke test)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: packaging/docker/Dockerfile
+          load: true
+          tags: uaether-smoke:${{ needs.version.outputs.version }}
+          build-args: |
+            VERSION=${{ needs.version.outputs.version }}
+          cache-from: type=gha,scope=uaether-docker
+          cache-to: type=gha,scope=uaether-docker,mode=max
+      - name: Smoke test container
+        run: |
+          set -euo pipefail
+          docker run -d --name smoke -p 127.0.0.1:5000:5000 -p 127.0.0.1:4840:4840 \
+            uaether-smoke:${{ needs.version.outputs.version }}
+          ok=''
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5000/healthz >/dev/null 2>&1; then ok='yes'; break; fi
+            sleep 2
+          done
+          if [ -z "$ok" ]; then
+            echo '::error::/healthz が応答しません'
+            docker logs smoke
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:5000/readyz
+          timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/4840'
+          echo 'OPC UA 4840 リッスン OK'
+          # データは Uaether__DataRoot=/app/data に集約されていること
+          docker exec smoke ls /app/data/audit.db /app/data/dp-keys /app/data/pki
+      - name: Container logs
+        if: failure()
+        run: docker logs smoke || true
+      - name: Log in to ghcr.io
+        if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: packaging/docker/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ needs.version.outputs.version }}
+          cache-from: type=gha,scope=uaether-docker
+
+  release:
+    needs: [version, test, msi, appimage, docker]
+    runs-on: ubuntu-22.04
+    env:
+      UAETHER_UPDATE_SIGNING_KEY: ${{ secrets.UAETHER_UPDATE_SIGNING_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: msi
+          path: artifacts/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage
+          path: artifacts/release
+      - name: Checksums and signed update manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(build/sign-release.ps1
+                -AssetsDir artifacts/release
+                -Version '${{ needs.version.outputs.version }}'
+                -Tag '${{ needs.version.outputs.tag }}'
+                -Channel '${{ needs.version.outputs.channel }}'
+                -Repo '${{ github.repository }}')
+          if [ -n "${UAETHER_UPDATE_SIGNING_KEY:-}" ]; then
+            printf '%s\n' "$UAETHER_UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/uaether-update-private.pem"
+            chmod 600 "$RUNNER_TEMP/uaether-update-private.pem"
+            args+=(-PrivateKeyPath "$RUNNER_TEMP/uaether-update-private.pem")
+          else
+            echo '::warning::UAETHER_UPDATE_SIGNING_KEY が未設定のため署名付きマニフェストを作りません（→ docs/RELEASE.md）'
+          fi
+          pwsh -File "${args[@]}"
+      - name: Release notes
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          CHANNEL: ${{ needs.version.outputs.channel }}
+          IS_PRERELEASE: ${{ needs.version.outputs.is-prerelease }}
+        run: |
+          set -euo pipefail
+          {
+            echo "uaether $VERSION（$CHANNEL）"
+            echo
+            echo "| 配布物 | 内容 |"
+            echo "| --- | --- |"
+            echo "| \`uaether-$VERSION-win-x64.msi\` | Windows 10/11 x64。per-machine インストール、Windows サービス \`uaether\` を登録 |"
+            echo "| \`uaether-$VERSION-linux-x86_64.AppImage\` | Linux x86_64。単一ファイル。FUSE が無い環境では \`--appimage-extract-and-run\` |"
+            echo "| \`ghcr.io/${GITHUB_REPOSITORY}:$VERSION\` | Docker イメージ（linux/amd64） |"
+            echo
+            echo "\`SHA256SUMS.txt\` で改ざん検知、\`update-manifest.json\` + \`update-manifest.sig\` で自動更新チャネルの署名検証ができます。"
+            echo
+            echo 'インストールと運用の手順は [docs/RELEASE.md](https://github.com/'"$GITHUB_REPOSITORY"'/blob/main/docs/RELEASE.md) を参照してください。'
+            if [ "$IS_PRERELEASE" = 'true' ]; then
+              echo
+              echo '> このリリースはプレリリースです。安定版チャネルのゲートウェイには適用されません。'
+            fi
+          } > artifacts/release-notes.md
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          IS_PRERELEASE: ${{ needs.version.outputs.is-prerelease }}
+          INPUT_DRAFT: ${{ github.event.inputs.draft }}
+        run: |
+          set -euo pipefail
+          args=(create "$TAG"
+                --target "$GITHUB_SHA"
+                --title "uaether $VERSION"
+                --notes-file artifacts/release-notes.md)
+          if [ "$IS_PRERELEASE" = 'true' ]; then args+=(--prerelease); fi
+          if [ "$INPUT_DRAFT" = 'true' ]; then args+=(--draft); fi
+          args+=(artifacts/release/*)
+          gh release create "${args[@]}"
+          gh release view "$TAG"

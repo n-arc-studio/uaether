@@ -11,6 +11,8 @@
     <PackageReference Include="Grpc.AspNetCore" Version="2.85.0" />
     <PackageReference Include="Grpc.StatusProto" Version="2.85.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <!-- Windows サービス（MSI で "uaether" として登録）起動対応 → docs/RELEASE.md -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
     <PackageReference Include="Serilog.Extensions.Hosting" Version="10.0.0" />
     <PackageReference Include="Serilog.Settings.Configuration" Version="10.0.1" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
@@ -31,5 +33,10 @@
 
   <ItemGroup>
     <Content Include="..\..\schemas\uaether-sugar.xsd" Link="schemas\uaether-sugar.xsd" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- DataPaths などの internal をテストから参照する（→ tests/Uaether.Host.Tests） -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Uaether.Host.Tests" />
   </ItemGroup>
 </Project>

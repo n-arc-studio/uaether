@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  uaether Windows インストーラー（MSI）ソース（→ docs/RELEASE.md）
+
+  ビルド: build/build-msi.ps1（WiX Toolset v7 CLI）
+    wix build packaging/windows/uaether.wxs -arch x64 `
+        -bindpath "publish=<publish 出力>" -d Version=0.2.0 `
+        -ext WixToolset.UI.wixext -loc packaging/windows/Package.ja-jp.wxl -o uaether-win-x64.msi
+
+  ・インストールスコープは perMachine（全ユーザー・管理者必須）
+  ・"uaether" を Windows サービスとして登録（自動開始・失敗時再起動）。サービス名は
+    src/Uaether.Host/Program.cs の UseWindowsService(options => options.ServiceName) と一致させる
+  ・Version はプリプロセッサ変数。MSI の ProductVersion は major.minor.patch のみ可
+  ・UpgradeCode は永久固定。変更するとアンインストールできない旧版が残る
+-->
+<?define ProductName   = "uaether" ?>
+<?define ProductDesc   = "uaether OPC UA ゲートウェイ" ?>
+<?define Manufacturer  = "uaether" ?>
+<?define ServiceName   = "uaether" ?>
+<?define UpgradeCode   = "12403e57-27e4-44b2-a641-76fe7a1583aa" ?>
+
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="$(var.ProductName)"
+           Version="$(var.Version)"
+           Manufacturer="$(var.Manufacturer)"
+           UpgradeCode="$(var.UpgradeCode)"
+           Language="1041"
+           Codepage="65001"
+           Scope="perMachine"
+           Compressed="yes"
+           InstallerVersion="500">
+
+    <MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" Schedule="afterInstallInitialize" />
+
+    <!-- cab を MSI に埋め込む（EmbedCab を忘れると cab1.cab が別ファイルになり単一配付できない） -->
+    <MediaTemplate CompressionLevel="high" EmbedCab="yes" />
+
+    <!-- 「プログラムと機能」とショートカットのアイコン（build/make-icons.ps1 で生成） -->
+    <Icon Id="uaether.exe" SourceFile="!(bindpath.repo)\packaging\uaether.ico" />
+
+    <!-- 制御パネルの「プログラムと機能」に表示させる情報 -->
+    <Property Id="ARPCOMMENTS" Value="$(var.ProductDesc)" />
+    <Property Id="ARPCONTACT" Value="https://github.com/n-arc-studio/uaether" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/n-arc-studio/uaether" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/n-arc-studio/uaether" />
+    <Property Id="ARPPRODUCTICON" Value="uaether.exe" />
+
+    <!-- インストール先を選択できる UI（WIXUI_INSTALLDIR は WixUI_InstallDir 側が定義する） -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
+    <Feature Id="Complete" Title="!(loc.FeatureTitle)" Level="1" AllowAdvertise="no">
+      <ComponentGroupRef Id="ApplicationFiles" />
+      <ComponentGroupRef Id="StartMenuShortcuts" />
+    </Feature>
+  </Package>
+
+  <!-- インストール先: C:\Program Files\uaether -->
+  <Fragment>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="$(var.ProductName)" />
+    </StandardDirectory>
+    <!--
+      per-machine インストールなので ProgramMenuFolder は「すべてのユーザー」のスタートメニューに解決される。
+      ICE38 はこれをユーザープロファイル配置と誤検知するため、build-msi.ps1 の検証で -sice ICE38 している。
+    -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="$(var.ProductName)" />
+    </StandardDirectory>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="ApplicationFiles" Directory="INSTALLFOLDER">
+
+      <!-- サービスの PathName はこのコンポーネントのキーパス（Uaether.Host.exe）になる -->
+      <Component Id="HostExecutable" Bitness="always64">
+        <File Source="!(bindpath.publish)\Uaether.Host.exe" />
+
+        <ServiceInstall Id="UaetherServiceInstall"
+                        Name="$(var.ServiceName)"
+                        DisplayName="$(var.ProductDesc)"
+                        Description="!(loc.ServiceDescription)"
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal"
+                        Account="LocalSystem"
+                        Interactive="no">
+          <ServiceConfigFailureActions ResetPeriod="86400" OnInstall="yes">
+            <Failure Action="restartService" Delay="10000" />
+            <Failure Action="restartService" Delay="30000" />
+            <Failure Action="restartService" Delay="60000" />
+          </ServiceConfigFailureActions>
+        </ServiceInstall>
+
+        <!-- アップグレード時は先に停止し、アンインストール時に削除する -->
+        <ServiceControl Id="UaetherServiceControl"
+                        Name="$(var.ServiceName)"
+                        Start="install"
+                        Stop="both"
+                        Remove="uninstall"
+                        Wait="yes" />
+
+        <!-- data\ などの実行時ファイルを残したままでなければフォルダを削除する -->
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      </Component>
+
+      <!-- publish 出力の残りをすべて同梱（exe は上記で明示的に管理するため除外） -->
+      <Files Include="!(bindpath.publish)\**">
+        <Exclude Files="!(bindpath.publish)\Uaether.Host.exe" />
+      </Files>
+    </ComponentGroup>
+
+    <ComponentGroup Id="StartMenuShortcuts" Directory="ApplicationProgramsFolder">
+      <Component Id="WebUiShortcut" Bitness="always64">
+        <File Source="!(bindpath.repo)\packaging\windows\uaether-web-ui.url" KeyPath="yes" />
+        <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

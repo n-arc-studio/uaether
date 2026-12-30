@@ -1,0 +1,13 @@
+# Linux で実行するファイルは必ず LF（CRLF だと shebang / desktop エントリが壊れる）
+packaging/linux/AppRun text eol=lf
+*.sh text eol=lf
+*.desktop text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+
+# バイナリ資産は改行変換しない
+*.png binary
+*.ico binary
+*.msi binary
+*.AppImage binary
+*.pfx binary

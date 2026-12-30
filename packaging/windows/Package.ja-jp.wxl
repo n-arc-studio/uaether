@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="ja-jp">
+  <String Id="DowngradeError" Value="新しいバージョンの uaether が既にインストールされています。" />
+  <String Id="FeatureTitle" Value="uaether OPC UA ゲートウェイ" />
+  <String Id="ServiceDescription" Value="uaether OPC UA ゲートウェイ（Web UI / gRPC / OPC UA サーバー）" />
+</WixLocalization>

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=uaether
+GenericName=OPC UA Gateway
+GenericName[ja]=OPC UA ゲートウェイ
+Comment=OPC UA gateway and data sugar server
+Comment[ja]=OPC UA ゲートウェイ / データシュガーサーバー
+Exec=AppRun
+Icon=uaether
+Terminal=true
+Categories=Development;
+Keywords=OPC UA;Industrial;Gateway;
+StartupNotify=false
