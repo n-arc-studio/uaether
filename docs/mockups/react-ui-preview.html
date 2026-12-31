@@ -355,9 +355,9 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M7.3 11 9.7 11M7.3 13 9.9 13.4M14.2 10.9 16.7 6.6M14.2 13.1 16.7 17.4"/></svg>
       接続図
     </div>
-    <div class="nav-item" data-page="fleet" onclick="show('fleet', this)">
+    <div class="nav-item" onclick="openFleet()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M17.5 14v7M14 17.5h7"/></svg>
-      ゲートウェイ群
+      ゲートウェイ群 <span style="font-size:10px;color:var(--text-dim)">（Fleet Manager ↗）</span>
     </div>
   </nav>
   <div class="side-footer">
@@ -372,6 +372,8 @@
 <!-- ============ Topbar ============ -->
 <header>
   <h1 id="page-title">ダッシュボード</h1>
+  <span id="scope-badge" style="background:var(--bg-panel-2);border:1px solid var(--border);border-radius:99px;padding:4px 12px;font-size:12px;color:var(--text-dim)">🖥 このゲートウェイ（gw-001 ・ 現地）</span>
+  <a id="scope-back" href="react-ui-preview-fleet.html" style="display:none;font-size:12px;color:#a99df5">← Fleet に戻る</a>
   <div class="search">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a7" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
     <input placeholder="ノード / デバイス / メソッドを検索（NodeId・表示名）">
@@ -1139,46 +1141,6 @@ v5  12:10:01  suzuki   初回登録</pre></div>
 </div>
 
 <!-- ================================================================ -->
-<!-- ============ ゲートウェイ群（Fleet Manager §5.6） ============ -->
-<!-- ================================================================ -->
-<div class="page" id="page-fleet">
-  <div class="cards">
-    <div class="card"><div class="label">登録ゲートウェイ</div><div class="value">12</div><div class="sub">本画面 = Fleet Manager（集中側）</div></div>
-    <div class="card good"><div class="label">オンライン</div><div class="value">10<span style="font-size:15px;color:var(--text-dim)"> / 12</span></div><div class="sub"><span class="dot warn"></span> 1 警戒 ・ <span class="dot bad"></span> 1 応答なし</div></div>
-    <div class="card"><div class="label">構成の整合</div><div class="value">9<span style="font-size:15px;color:var(--text-dim)"> / 12</span></div><div class="sub">rev 不一致 3（展開待ち）</div></div>
-    <div class="card"><div class="label">死活監視</div><div class="value" style="font-size:20px">Pull 10s 間隔</div><div class="sub">3 回报失で Offline 判定（§5.6.5）</div></div>
-  </div>
-
-  <div class="as-toolbar">
-    <button class="btn primary" onclick="toast('info','設定の横断配布','複数 GW に同一 appsettings / アドレス空間を配布（差分プレビュー → 4 目承認）')">設定の横断配布</button>
-    <button class="btn" onclick="toast('info','比較','選択 GW の設定 / rev を差分表示')">比較</button>
-    <button class="btn" onclick="toast('info','OTA 一括','保守ウィンドウで選択 GW に一括更新（各 GW の手動承認フロー）')">OTA 一括</button>
-    <div class="spacer"></div>
-    <input class="filter-input" placeholder="ゲートウェイ検索">
-    <div class="chips"><span class="chip on">すべて</span><span class="chip">異常のみ</span><span class="chip">rev 不一致</span></div>
-  </div>
-  <table>
-    <thead><tr><th>GW ID</th><th>ホスト名 / 場所</th><th>状態</th><th>最終心跳</th><th>FW</th><th>アドレス空間 rev</th><th>rev 整合</th><th>デバイス</th><th>操作</th></tr></thead>
-    <tbody>
-      <tr><td class="num">gw-101</td><td>gw-line1 ・ 第1ライン</td><td><span class="badge ok">Online</span></td><td class="num">+2s</td><td class="num">v0.1.0</td><td class="num">42</td><td><span class="badge ok">一致</span></td><td class="num">4/4</td><td><div class="btn-group"><button class="btn sm" onclick="toast('info','詳細','この GW は『通常クライアントと同じ画面』で操作（§5.6.11）')">詳細</button></div></td></tr>
-      <tr><td class="num">gw-102</td><td>gw-line2 ・ 第2ライン</td><td><span class="badge ok">Online</span></td><td class="num">+1s</td><td class="num">v0.1.0</td><td class="num">42</td><td><span class="badge ok">一致</span></td><td class="num">3/3</td><td><button class="btn sm">詳細</button></td></tr>
-      <tr><td class="num">gw-103</td><td>gw-warehouse ・ 倉庫</td><td><span class="badge warn">Degraded</span></td><td class="num">+18s</td><td class="num">v0.0.9</td><td class="num">41</td><td><span class="badge warn">不一致</span></td><td class="num">2/3</td><td><div class="btn-group"><button class="btn sm">rev 展開</button><button class="btn sm">OTA</button><button class="btn sm">詳細</button></div></td></tr>
-      <tr class="row-bad"><td class="num">gw-107</td><td>gw-yard ・ 屋外ヤード</td><td><span class="badge bad">Offline</span></td><td class="num">41 分前</td><td class="num">v0.0.9</td><td class="num">—</td><td><span class="badge warn">不明</span></td><td class="num">—</td><td><div class="btn-group"><button class="btn sm">再接続ログ</button><button class="btn sm">最終状態</button></div></td></tr>
-    </tbody>
-  </table>
-
-  <div class="section-head" style="margin-top:24px"><h2>設備 ↔ ゲートウェイ紐づけ台帳（Device Registry §5.6.4）</h2><div class="spacer"></div><button class="btn primary" onclick="toast('info','紐づけ追加','設備 ID → 担当 GW / ノードの対応を登録')">＋ 紐づけ</button></div>
-  <table>
-    <thead><tr><th>設備 ID</th><th>設備名</th><th>担当 GW</th><th>主要ノード</th><th>ライン / エリア</th><th></th></tr></thead>
-    <tbody>
-      <tr><td class="num">M-101</td><td>モーター 1 号</td><td class="num">gw-101</td><td class="num">ns=1;i=5001〜5005</td><td>第1ライン</td><td><button class="btn sm" onclick="toast('info','設備詳細','『どのゲートウェイのどのノードか』を 1 画面で表示（§5.6.4）')">辿る</button></td></tr>
-      <tr><td class="num">P-201</td><td>ポンプ 1 号</td><td class="num">gw-102</td><td class="num">ns=1;i=5003</td><td>第2ライン</td><td><button class="btn sm">辿る</button></td></tr>
-      <tr><td class="num">T-305</td><td>タンク温度計 305</td><td class="num" style="color:var(--bad)">未割当</td><td>—</td><td>倉庫</td><td><button class="btn sm primary">割当</button></td></tr>
-    </tbody>
-  </table>
-  <div class="note-line">接続モデルは Fleet→GW の Pull（§5.6.6）。詳細画面は「そのゲートウェイに接続した通常クライアント」と同一。アドレス空間編集の正本は各 GW（一元編集は §5.6.3 のチェックアウト / 展開フロー）。</div>
-</div>
-<!-- ================================================================ -->
 <!-- ============ 接続トレースダンプ（O10） ============ -->
 <!-- ================================================================ -->
 <div class="page" id="page-trace">
@@ -1545,7 +1507,7 @@ v5  12:10:01  suzuki   初回登録</pre></div>
   const titles = { dashboard: 'ダッシュボード', devices: 'デバイス', addressspace: 'アドレス空間',
     diagnostics: '診断（O1）', events: 'イベント / アラーム履歴（O6）', trends: '履歴トレンド（O7）', logs: 'サーバーログ（O2）', trace: '接続トレースダンプ（O10）', topology: '接続図 / トポロジー（T1）',
     ota: '更新（OTA・O4）', backup: 'バックアップ / リストア（O5）', northbound: 'ノースバウンド / 接続（N1-N3）', scripts: 'スクリプト（S1/S2）',
-    users: 'ユーザー管理 / 監査（AU4・AC1）', approvals: '承認キュー（4 目原則・AU7）', certs: '証明書（O3・§9.5）', fleet: 'ゲートウェイ群（Fleet Manager・§5.6）' };
+    users: 'ユーザー管理 / 監査（AU4・AC1）', approvals: '承認キュー（4 目原則・AU7）', certs: '証明書（O3・§9.5）' };
   function show(page, el) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.getElementById('page-' + page).classList.add('active');
@@ -1568,6 +1530,20 @@ v5  12:10:01  suzuki   初回登録</pre></div>
   function closeModal(id) { document.getElementById(id).classList.remove('open'); }
   document.querySelectorAll('.overlay').forEach(o =>
     o.addEventListener('click', e => { if (e.target === o) o.classList.remove('open'); }));
+  function openFleet() { window.open("react-ui-preview-fleet.html", "_blank"); }
+  (function scopeAndDeepLink() {
+    const gw = new URLSearchParams(location.search).get("gw");
+    const b = document.getElementById("scope-badge");
+    if (gw) {
+      b.textContent = '🌐 Fleet 経由表示 — ' + gw;
+      b.style.borderColor = '#7c5cf7'; b.style.color = '#a99df5';
+      document.getElementById('scope-back').style.display = 'inline';
+    }
+    const pg = (location.hash || '').replace('#', '');
+    if (pg && document.getElementById('page-' + pg))
+      show(pg, document.querySelector('[data-page=' + pg + ']'));
+  })();
+
   // ===== ヘッダー / 運用画面ヘルパー =====
   function closeUserMenu() { document.getElementById('user-dd').classList.remove('open'); }
   document.addEventListener('click', e => { if (!e.target.closest('.usermenu')) closeUserMenu(); });

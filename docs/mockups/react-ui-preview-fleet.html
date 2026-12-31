@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<!-- uaether Fleet Manager 完成イメージ（§5.6.11 ビュー表準拠）— ゲートウェイ単位の Web コンソールは react-ui-preview.html -->
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>uaether Fleet Manager — 完成イメージ</title>
+<style>
+  :root {
+    --bg: #0f1117; --bg-panel: #171a23; --bg-panel-2: #1e2230; --bg-hover: #252a3a;
+    --border: #2b3145; --text: #e6e9f0; --text-dim: #8b93a7;
+    --accent: #7c5cf7; --accent-dim: #513f9e; --ok: #34c97a; --warn: #e8b93e; --bad: #f05a5a;
+    --mono: "Cascadia Code", "Consolas", monospace; --radius: 8px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text);
+    display: grid; grid-template-columns: 220px 1fr; grid-template-rows: 56px 1fr; height: 100vh; overflow: hidden; font-size: 14px; }
+  aside { grid-row: 1 / 3; background: var(--bg-panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 16px 12px; }
+  .logo { display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px; }
+  .logo-mark { width: 32px; height: 32px; border-radius: 8px; flex: none; background: linear-gradient(135deg, var(--accent), #4f8ef7); display: grid; place-items: center; font-weight: 700; color: #fff; font-size: 15px; }
+  .logo b { font-size: 16px; letter-spacing: .5px; } .logo small { display: block; color: var(--text-dim); font-size: 11px; font-weight: 400; }
+  nav { display: flex; flex-direction: column; gap: 4px; flex: 1; overflow-y: auto; }
+  .nav-label { font-size: 10px; color: var(--text-dim); letter-spacing: 1.2px; margin: 16px 0 4px; padding: 0 8px; }
+  .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius); color: var(--text-dim); cursor: pointer; user-select: none; transition: .15s; }
+  .nav-item:hover { background: var(--bg-hover); color: var(--text); }
+  .nav-item.active { background: var(--accent-dim); color: #fff; }
+  .nav-item svg { width: 16px; height: 16px; flex: none; }
+  .side-footer { font-size: 10.5px; color: var(--text-dim); line-height: 1.7; padding: 12px 8px 0; border-top: 1px solid var(--border); }
+  .side-footer code { font-family: var(--mono); font-size: 10px; word-break: break-all; }
+  header { background: var(--bg-panel); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 16px; padding: 0 20px; }
+  header h1 { font-size: 16px; font-weight: 600; }
+  .scope-badge { background: var(--bg-panel-2); border: 1px solid var(--border); color: var(--text); font-size: 12px; border-radius: 99px; padding: 4px 12px; }
+  .scope-badge.fleet { border-color: var(--accent); color: var(--accent); }
+  main { overflow-y: auto; padding: 24px; }
+  .page { display: none; } .page.active { display: block; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 26px; }
+  .card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .card .label { font-size: 11px; color: var(--text-dim); margin-bottom: 6px; }
+  .card .value { font-size: 26px; font-weight: 600; }
+  .card .sub { font-size: 11px; color: var(--text-dim); margin-top: 4px; }
+  .card.good { border-left: 3px solid var(--ok); } .card.bad { border-left: 3px solid var(--bad); } .card.warn { border-left: 3px solid var(--warn); }
+  .section-head { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+  .section-head h2 { font-size: 13px; font-weight: 600; color: var(--text-dim); }
+  .chips { display: flex; gap: 6px; }
+  .chip { padding: 4px 12px; border-radius: 99px; border: 1px solid var(--border); font-size: 12px; color: var(--text-dim); cursor: pointer; }
+  .chip.on { background: var(--accent-dim); border-color: var(--accent); color: #fff; }
+  .spacer { flex: 1; }
+  table { width: 100%; border-collapse: collapse; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; font-size: 13px; }
+  thead th { text-align: left; padding: 10px 12px; font-size: 11px; color: var(--text-dim); font-weight: 500; border-bottom: 1px solid var(--border); background: var(--bg-panel-2); white-space: nowrap; }
+  tbody td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: none; } tbody tr:hover { background: var(--bg-hover); }
+  tbody tr.row-bad td { background: rgba(240,90,90,.06); }
+  .num { font-family: var(--mono); font-size: 12px; }
+  .badge { font-size: 10.5px; padding: 2px 9px; border-radius: 99px; font-weight: 600; white-space: nowrap; }
+  .badge.ok { background: rgba(52,201,122,.15); color: var(--ok); } .badge.warn { background: rgba(232,185,62,.15); color: var(--warn); }
+  .badge.bad { background: rgba(240,90,90,.15); color: var(--bad); } .badge.info { background: rgba(124,92,247,.18); color: #a99df5; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .btn { background: var(--bg-panel-2); border: 1px solid var(--border); color: var(--text); padding: 7px 14px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+  .btn:hover { border-color: var(--accent); } .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { border-color: var(--bad); color: var(--bad); } .btn.sm { padding: 4px 10px; font-size: 11.5px; }
+  .btn-group { display: flex; gap: 6px; }
+  .filter-input { background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 7px 12px; font-size: 12.5px; width: 220px; outline: none; }
+  .toasts { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 100; }
+  .toast { background: var(--bg-panel-2); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; padding: 12px 16px; font-size: 12px; min-width: 280px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  .toast.ok { border-left-color: var(--ok); } .toast.bad { border-left-color: var(--bad); }
+  .toast b { display: block; margin-bottom: 3px; } .toast span { color: var(--text-dim); }
+  .note-line { font-size: 11px; color: var(--text-dim); margin-top: 16px; line-height: 1.7; }
+  .gwlink { color: var(--accent); cursor: pointer; text-decoration: underline dotted; }
+  .bar { height: 8px; background: var(--bg-panel-2); border-radius: 99px; overflow: hidden; border: 1px solid var(--border); min-width: 90px; display: inline-block; vertical-align: middle; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+  .bar.okbar > i { background: var(--ok); } .bar.warnbar > i { background: var(--warn); } .bar.badbar > i { background: var(--bad); }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; font-size: 12px; margin-top: 12px; }
+  .kv dt { color: var(--text-dim); } .kv dd { font-family: var(--mono); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px; }
+  .group-box { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .group-box h4 { font-size: 12px; color: var(--text-dim); margin-bottom: 10px; }
+</style>
+</head>
+<body>
+
+<aside>
+  <div class="logo">
+    <div class="logo-mark">F</div>
+    <div><b>uaether</b><small>Fleet Manager</small></div>
+  </div>
+  <nav>
+    <div class="nav-item active" data-page="overview" onclick="show('overview', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      Fleet ダッシュボード
+    </div>
+    <div class="nav-label">台帳</div>
+    <div class="nav-item" data-page="gws" onclick="show('gws', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01"/></svg>
+      ゲートウェイ一覧
+    </div>
+    <div class="nav-item" data-page="devices" onclick="show('devices', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+      設備台帳
+    </div>
+    <div class="nav-item" data-page="map" onclick="show('map', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>
+      工場マップ
+    </div>
+    <div class="nav-item" data-page="topology" onclick="show('topology', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M7.3 11 9.7 11M14.2 10.9 16.7 6.6M14.2 13.1 16.7 17.4"/></svg>
+      接続図
+    </div>
+    <div class="nav-label">運用</div>
+    <div class="nav-item" data-page="ota" onclick="show('ota', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+      更新管理
+    </div>
+    <div class="nav-item" data-page="diff" onclick="show('diff', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3H4v18h5M15 3h5v18h-5M9 8h6M9 16h6"/></svg>
+      設定比較 / 配布
+    </div>
+    <div class="nav-item" data-page="alarms" onclick="show('alarms', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0-6 6c0 4-2 5-2 5h16s-2-1-2-5a6 6 0 0 0-6-6zM10 21h4"/></svg>
+      アラーム <span style="font-size:10px;background:var(--bad);color:#fff;border-radius:99px;padding:1px 6px;margin-left:4px">4</span>
+    </div>
+    <div class="nav-label">編集</div>
+    <div class="nav-item" data-page="edit" onclick="show('edit', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+      アドレス空間編集
+    </div>
+  </nav>
+  <div class="side-footer">
+    Fleet Manager（オーケストレーター）<br><code>https://fleet.local</code><br><br>
+    <b style="color:var(--warn)">データの正本は各ゲートウェイ</b><br>
+    台帳 / 死活 / 配信順のみ保持（§5.6.1）<br><br>
+    接続: GW → Pull 10s（§5.6.6）
+  </div>
+</aside>
+
+<header>
+  <h1 id="page-title">Fleet ダッシュボード</h1>
+  <span class="scope-badge fleet">🌐 Fleet Manager（全体）</span>
+  <div class="spacer"></div>
+  <span style="font-size:12px;color:var(--text-dim)">最終同期 +2s</span>
+  <span style="font-size:12px">rev 台帳 <b class="num">7</b></span>
+</header>
+
+<main>
+
+<!-- ============ Fleet ダッシュボード ============ -->
+<div class="page active" id="page-overview">
+  <div class="cards">
+    <div class="card good"><div class="label">可用性（30 日）</div><div class="value">99.97%</div><div class="sub">12 台 ・ Online 10 / Degraded 1 / Offline 1</div></div>
+    <div class="card"><div class="label">バージョン分布</div><div class="value" style="font-size:20px">v0.1.0 × 10</div>
+      <div class="sub"><span class="bar" style="width:100%;margin-top:6px"><i style="width:83%;background:var(--ok)"></i></span><br>v0.0.9 × 2（未更新）</div></div>
+    <div class="card warn"><div class="label">要対応</div><div class="value">5</div><div class="sub">rev 不一致 3 ・ 時刻ズレ 1 ・ 台帳未紐づけ 1</div></div>
+    <div class="card"><div class="label">直近の更新</div><div class="value" style="font-size:20px">12/20 v0.0.10</div><div class="sub">11/12 台 → 1 台ロールバック（失敗理由: 設備非互換）</div></div>
+  </div>
+
+  <div class="section-head"><h2>要対応リスト</h2><div class="spacer"></div></div>
+  <table>
+    <thead><tr><th></th><th>ゲートウェイ</th><th>内容</th><th>種別</th><th>発生</th><th></th></tr></thead>
+    <tbody>
+      <tr class="row-bad"><td><span class="dot bad"></span></td><td class="num">gw-107 ・ 屋外ヤード</td><td>41 分応答なし（3 回报失）</td><td><span class="badge bad">Offline</span></td><td class="num">12:00</td><td><span class="gwlink" onclick="show('gws', document.querySelector('[data-page=gws]'))">一覧へ</span></td></tr>
+      <tr><td><span class="dot warn"></span></td><td class="num">gw-103 ・ 倉庫</td><td>rev 41 ≠ 期待 42（展開待ち）</td><td><span class="badge warn">rev 不一致</span></td><td class="num">昨日</td><td><span class="gwlink" onclick="show('diff', document.querySelector('[data-page=diff]'))">比較・配布</span></td></tr>
+      <tr><td><span class="dot warn"></span></td><td class="num">gw-102 ・ 第2ライン</td><td>NTP オフセット 812ms（閾値超過）</td><td><span class="badge warn">時刻ズレ</span></td><td class="num">12:12</td><td><a class="gwlink" href="react-ui-preview.html?gw=gw-102#diagnostics">gw-102 診断 →</a></td></tr>
+      <tr><td><span class="dot" style="background:var(--text-dim)"></span></td><td class="num">—</td><td>設備 T-305（倉庫タンク温度計）が GW 未割当</td><td><span class="badge info">台帳</span></td><td class="num">12/29</td><td><span class="gwlink" onclick="show('devices', document.querySelector('[data-page=devices]'))">台帳で割当</span></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">FleetManager は台帳・死活・配信のみ保持。詳細（診断・監査・履歴・設定）は各 GW の Web コンソールが正本 → リンクで飛ぶ（§5.6.11「1 台の詳細 = 通常クライアントと同一」）。</div>
+</div>
+
+<!-- ============ ゲートウェイ一覧 ============ -->
+<div class="page" id="page-gws">
+  <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+    <input class="filter-input" placeholder="検索（ID / ホスト / タグ）">
+    <div class="chips"><span class="chip on">すべて</span><span class="chip">異常のみ</span><span class="chip">タグ: ライン</span><span class="chip">タグ: 倉庫</span></div>
+    <div class="spacer"></div>
+    <span style="font-size:11px;color:var(--text-dim)">一括選択 →</span>
+    <button class="btn sm" onclick="toast('info','一括 OTA','選択 2 台へ v0.2.0 ロールアウト計画を作成（更新管理へ）')">OTA</button>
+    <button class="btn sm" onclick="toast('info','一括 rev 展開','選択 2 台に rev 42 を展開（差分プレビュー → 4 目承認）')">rev 展開</button>
+  </div>
+  <table>
+    <thead><tr><th><input type="checkbox" style="accent-color:var(--accent)"></th><th>状態</th><th>GW / タグ</th><th>バージョン</th><th>期待</th><th>rev</th><th>設備切断</th><th>最終応答</th><th>時刻ズレ</th><th></th></tr></thead>
+    <tbody>
+      <tr><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot ok"></span></td><td class="num">gw-101 ・<span class="badge info">ライン</span></td><td class="num">v0.1.0</td><td class="num">v0.1.0</td><td class="num">42</td><td class="num">0/4</td><td class="num">+2s</td><td class="num">+3ms</td><td><span class="gwlink" onclick="openGw('gw-101')">Web コンソール ↗</span></td></tr>
+      <tr><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot ok"></span></td><td class="num">gw-102 ・<span class="badge info">ライン</span></td><td class="num">v0.1.0</td><td class="num">v0.1.0</td><td class="num">42</td><td class="num">0/3</td><td class="num">+1s</td><td class="num" style="color:var(--warn)">+812ms</td><td><span class="gwlink" onclick="openGw('gw-102')">Web コンソール ↗</span></td></tr>
+      <tr><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot warn"></span></td><td class="num">gw-103 ・<span class="badge info">倉庫</span></td><td class="num" style="color:var(--warn)">v0.0.9</td><td class="num">v0.1.0</td><td class="num" style="color:var(--warn)">41</td><td class="num">1/3</td><td class="num">+18s</td><td class="num">+5ms</td><td><span class="gwlink" onclick="openGw('gw-103')">Web コンソール ↗</span></td></tr>
+      <tr class="row-bad"><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot bad"></span></td><td class="num">gw-107 ・<span class="badge info">ヤード</span></td><td class="num">—</td><td class="num">v0.1.0</td><td class="num">—</td><td class="num">—</td><td class="num">41 分前</td><td class="num">—</td><td><button class="btn sm">最終状態</button></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">一覧は Fleet の台帳（正本は各 GW）。詳細が必要なら「Web コンソール ↗」でその GW の画面（`react-ui-preview.html?gw=ID`）を別タブで開く。</div>
+</div>
+
+<!-- ============ 設備台帳 ============ -->
+<div class="page" id="page-devices">
+  <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+    <input class="filter-input" placeholder="設備名 / アセットタグ / 型番 / IP / ノード名">
+    <div class="chips"><span class="chip on">全 480</span><span class="chip" style="color:var(--bad)">未紐づけ 1</span><span class="chip">移設 2</span><span class="chip">保守期限超過 3</span></div>
+    <div class="spacer"></div>
+    <button class="btn sm" onclick="toast('info','影響解析','設備→GW→バス共有先→影響ノードを解決して表示（§5.6.4）')">影響解析</button>
+  </div>
+  <table>
+    <thead><tr><th>設備 ID</th><th>設備名</th><th>型番 / アセットタグ</th><th>担当 GW</th><th>主要ノード</th><th>ライン / エリア</th><th>保守期限</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="num">M-101</td><td>モーター 1 号</td><td class="num">SG-750 / AST-M101</td><td class="num">gw-101</td><td class="num">ns=1;i=5001〜5005</td><td>第1ライン</td><td class="num">2027-03-14</td><td><a class="gwlink" href="react-ui-preview.html?gw=gw-101#devices">辿る ↗</a></td></tr>
+      <tr><td class="num">P-201</td><td>ポンプ 1 号</td><td class="num">PU-30 / AST-P201</td><td class="num">gw-102</td><td class="num">ns=1;i=5003</td><td>第2ライン</td><td class="num">2026-12-12（超過）</td><td><a class="gwlink" href="react-ui-preview.html?gw=gw-102#devices">辿る ↗</a></td></tr>
+      <tr class="row-bad"><td class="num">T-305</td><td>タンク温度計 305</td><td class="num">PT-100 / AST-T305</td><td class="num" style="color:var(--bad)">未紐づけ</td><td>—</td><td>倉庫</td><td class="num">—</td><td><button class="btn sm primary" onclick="toast('info','紐づけ','担当 GW と主要ノードを割り当て（台帳更新は監査記録）')">割当</button></td></tr>
+      <tr><td class="num">V-12</td><td>バルブ 12</td><td class="num">MV-2 / AST-V012</td><td class="num">gw-107（Offline）</td><td class="num">—（最終既知）</td><td>ヤード</td><td class="num">2027-08-01</td><td><button class="btn sm">最終状態</button></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">全ゲートウェイの設備 1 覧（§5.6.11）。検索は設備名 / アセットタグ / 型番 / IP / ノード名。未紐づけ・移設・保守期限超過は要対応としてダッシュボードに集約。</div>
+</div>
+
+<!-- ============ 工場マップ ============ -->
+<div class="page" id="page-map">
+  <div class="bottom-tabs" style="margin-top:0">
+    <svg viewBox="0 0 880 420" style="width:100%;display:block;padding:14px;font-family:var(--mono)">
+      <rect x="20" y="20" width="380" height="200" rx="6" fill="none" stroke="#2b3145" stroke-width="1.5"/><text x="34" y="42" fill="#8b93a7" font-size="11">第1ライン</text>
+      <rect x="420" y="20" width="440" height="200" rx="6" fill="none" stroke="#2b3145" stroke-width="1.5"/><text x="434" y="42" fill="#8b93a7" font-size="11">第2ライン</text>
+      <rect x="20" y="240" width="380" height="160" rx="6" fill="none" stroke="#2b3145" stroke-width="1.5"/><text x="34" y="262" fill="#8b93a7" font-size="11">倉庫</text>
+      <rect x="420" y="240" width="440" height="160" rx="6" fill="none" stroke="#2b3145" stroke-width="1.5"/><text x="434" y="262" fill="#8b93a7" font-size="11">屋外ヤード</text>
+      <g font-size="11">
+        <circle cx="90" cy="90" r="10" fill="rgba(52,201,122,.25)" stroke="#34c97a"/><text x="108" y="94" fill="#e6e9f0">M-101</text>
+        <circle cx="200" cy="150" r="10" fill="rgba(52,201,122,.25)" stroke="#34c97a"/><text x="218" y="154" fill="#e6e9f0">M-102</text>
+        <circle cx="310" cy="90" r="10" fill="rgba(52,201,122,.25)" stroke="#34c97a"/><text x="328" y="94" fill="#e6e9f0">F-01</text>
+        <rect x="330" y="150" width="52" height="24" rx="4" fill="#1e2230" stroke="#34c97a"/><text x="338" y="166" fill="#e6e9f0">gw-101</text>
+        <circle cx="500" cy="90" r="10" fill="rgba(232,185,62,.25)" stroke="#e8b93e"/><text x="518" y="94" fill="#e6e9f0">P-201 ⚠</text>
+        <circle cx="640" cy="150" r="10" fill="rgba(52,201,122,.25)" stroke="#34c97a"/><text x="658" y="154" fill="#e6e9f0">P-202</text>
+        <rect x="780" y="90" width="52" height="24" rx="4" fill="#1e2230" stroke="#34c97a"/><text x="788" y="106" fill="#e6e9f0">gw-102</text>
+        <circle cx="140" cy="320" r="10" fill="rgba(52,201,122,.25)" stroke="#34c97a"/><text x="158" y="324" fill="#e6e9f0">T-301</text>
+        <circle cx="140" cy="320" r="16" fill="none" stroke="#e8b93e" stroke-dasharray="3 3"/>
+        <circle cx="260" cy="320" r="10" fill="rgba(139,147,167,.2)" stroke="#8b93a7" stroke-dasharray="3 3"/><text x="278" y="324" fill="#8b93a7">T-305 未紐づけ</text>
+        <rect x="330" y="308" width="52" height="24" rx="4" fill="#1e2230" stroke="#e8b93e"/><text x="338" y="324" fill="#e6e9f0">gw-103</text>
+        <circle cx="520" cy="320" r="10" fill="rgba(240,90,90,.25)" stroke="#f05a5a"/><text x="538" y="324" fill="#e6e9f0">V-12 ?</text>
+        <rect x="780" y="308" width="52" height="24" rx="4" fill="#1e2230" stroke="#f05a5a"/><text x="788" y="324" fill="#e6e9f0">gw-107</text>
+      </g>
+    </svg>
+  </div>
+  <div class="note-line">2D レイアウト上に設備を配置し死活を色分け（§5.6.11）。クリックで詳細（設備台帳 / その GW のコンソール）へ。設備位置は台帳の座標から描画、ドラッグで更新保存。</div>
+</div>
+
+<!-- ============ 接続図（Fleet スコープ） ============ -->
+<div class="page" id="page-topology">
+  <div class="section-head"><h2>Fleet ↔ GW ↔ 設備（Reverse/Pull 重ね描き）</h2><div class="spacer"></div>
+    <div class="chips"><span class="chip on">Pull セッション</span><span class="chip">Reverse（§8.4.13）</span></div>
+  </div>
+  <svg viewBox="0 0 880 300" style="width:100%;display:block;background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;font-family:var(--mono)">
+    <defs><marker id="arw" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 6 3 0 6" fill="#7c5cf7"/></marker></defs>
+    <g stroke="#7c5cf7" stroke-width="1.5" fill="none" stroke-dasharray="4 3">
+      <path d="M120 60 C 300 60 300 140 470 140" marker-end="url(#arw)"/><path d="M120 60 C 300 60 300 190 470 190" marker-end="url(#arw)"/><path d="M120 60 C 300 60 300 240 470 240" marker-end="url(#arw)"/>
+    </g>
+    <g stroke="#f05a5a" stroke-width="1.5" fill="none" stroke-dasharray="4 3"><path d="M120 60 C 320 80 360 280 470 285" opacity=".55"/></g>
+    <g font-size="11" fill="#8b93a7"><text x="230" y="120">Pull 10s</text><text x="330" y="272" fill="#f05a5a">応答なし 41 分</text></g>
+    <rect x="40" y="40" width="160" height="40" rx="8" fill="#1e2230" stroke="#7c5cf7"/><text x="60" y="65" fill="#e6e9f0" font-size="12">Fleet Manager</text>
+    <rect x="470" y="126" width="150" height="28" rx="6" fill="#171a23" stroke="#34c97a"/><text x="482" y="144" fill="#e6e9f0" font-size="11">gw-101 ・ Online</text>
+    <rect x="470" y="176" width="150" height="28" rx="6" fill="#171a23" stroke="#34c97a"/><text x="482" y="194" fill="#e6e9f0" font-size="11">gw-102 ・ Online</text>
+    <rect x="470" y="226" width="150" height="28" rx="6" fill="#171a23" stroke="#e8b93e"/><text x="482" y="244" fill="#e6e9f0" font-size="11">gw-103 ・ Degraded</text>
+    <rect x="470" y="271" width="150" height="28" rx="6" fill="#171a23" stroke="#f05a5a"/><text x="482" y="289" fill="#e6e9f0" font-size="11">gw-107 ・ Offline</text>
+    <text x="660" y="144" fill="#8b93a7">→ 各 GW 内の設備〜バスは GW コンソールの接続図（T1）</text>
+  </svg>
+  <div class="note-line">Fleet 側の接続図は「Fleet ↔ GW」まで。GW 内部（設備・バス・ノースバウンド）は各 GW の T1 ビューが担当し、重複を持たない。</div>
+</div>
+
+<!-- ============ 更新管理 ============ -->
+<div class="page" id="page-ota">
+  <div class="as-toolbar" style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+    <button class="btn primary" onclick="toast('info','ロールアウト計画','対象 GW / 段階（カナリア→ライン全展開）/ 保守ウィンドウ / 失敗時の自動ロールバックを作成（§5.6.7）')">＋ ロールアウト計画</button>
+    <div class="spacer"></div>
+    <span style="font-size:11px;color:var(--text-dim)">Update Server: 社内ミラー（Ed25519 署名マニフェスト、§8.4.9）</span>
+  </div>
+  <table>
+    <thead><tr><th>計画</th><th>対象</th><th>段階</th><th>進捗</th><th>失敗</th><th>保守ウィンドウ</th><th>状態</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="num">RO-0107 ・ v0.2.0</td><td>12 台（カナリア gw-101 → 全体）</td><td class="num">カナリア ✔ → 12/12</td><td><span class="bar okbar" style="width:140px"><i style="width:100%"></i></span> 12/12 成功</td><td class="num">0</td><td class="num">1/3 02:00〜</td><td><span class="badge ok">完了</span></td><td>—</td></tr>
+      <tr><td class="num">RO-0098 ・ v0.0.10</td><td>12 台</td><td class="num">カナリア ✔ → 11/12</td><td><span class="bar warnbar" style="width:140px"><i style="width:92%"></i></span> 11 成功 / 1 戻し</td><td class="num" style="color:var(--warn)">1（設備非互換 → 自動 RB）</td><td class="num">12/20 02:00〜</td><td><span class="badge warn">部分完了</span></td><td><button class="btn sm">失敗詳細</button></td></tr>
+    </tbody>
+  </table>
+
+  <div class="section-head" style="margin-top:24px"><h2>台別進捗 — RO-0098（抜粋）</h2></div>
+  <table>
+    <thead><tr><th>GW</th><th>FROM → TO</th><th>検証</th><th>適用</th><th>結果</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="num">gw-101</td><td class="num">v0.0.9 → v0.0.10</td><td><span class="badge ok">署名 ✔</span></td><td class="num">02:01:12（18s）</td><td><span class="badge ok">成功</span></td><td>—</td></tr>
+      <tr class="row-bad"><td class="num">gw-103</td><td class="num">v0.0.9 → v0.0.10</td><td><span class="badge ok">署名 ✔</span></td><td class="num">02:04:30</td><td><span class="badge bad">設備非互換 → ロールバック</span></td><td><button class="btn sm">ログ</button> <button class="btn sm" onclick="toast('info','再試行','除外リストに入れて他台は継続 / 互換確認後に単独再展開')">除外して継続</button></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">Fleet は「誰に・何を・どの順で」だけを持つ（§5.6.1）。適用と検証の主体は各 GW の UpdateAgent（#27）。失敗時の自動ロールバックは台別ポリシー。</div>
+</div>
+
+<!-- ============ 設定比較 / 配布 ============ -->
+<div class="page" id="page-diff">
+  <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+    <select class="filter-input"><option>基準: gw-101（rev 42）</option></select>
+    <span style="color:var(--text-dim)">vs</span>
+    <select class="filter-input"><option>gw-103（rev 41）</option></select>
+    <div class="spacer"></div>
+    <button class="btn" onclick="toast('info','期待値との比較','Fleet 台帳上の期待設定との構造化 diff（§5.6.8）')">期待値と比較</button>
+    <button class="btn primary" onclick="toast('info','横断配布','gw-103 に gw-101 の設定を配布 — 差分プレビュー → 4 目承認 → 検証')">この内容で配布</button>
+  </div>
+  <table>
+    <thead><tr><th>設定</th><th>gw-101（基準）</th><th>gw-103</th><th>差分</th></tr></thead>
+    <tbody>
+      <tr><td>アドレス空間 rev</td><td class="num">42</td><td class="num">41</td><td><span class="badge warn">−1（+2 ノード未反映）</span></td></tr>
+      <tr><td>ポーリング既定</td><td class="num">500 ms</td><td class="num">500 ms</td><td><span class="badge ok">同一</span></td></tr>
+      <tr><td class="num">history.retentionDays</td><td class="num">90</td><td class="num" style="color:var(--warn)">30</td><td><span class="badge warn">変更 +60</span></td></tr>
+      <tr><td class="num">northbound.mqtt.batchSize</td><td class="num">500</td><td class="num">—（設定なし）</td><td><span class="badge info">追加</span></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">2 台 / 期待値との構造化 diff（§5.6.8）。配布は差分プレビューと 4 目承認（#102/#79）を経由し、各 GW 側で最終検証（楽観ロック）— 不一致なら適用されず Fleet に失敗理由が戻る。</div>
+</div>
+
+<!-- ============ アラーム ============ -->
+<div class="page" id="page-alarms">
+  <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+    <div class="chips"><span class="chip on">未確認 4</span><span class="chip">既知問題 2</span><span class="chip">抑制中 1</span></div>
+    <div class="spacer"></div>
+    <button class="btn sm" onclick="toast('info','既知問題に登録','選択アラームを既知問題として登録（抑制の期限は必須、§5.6.11）')">既知問題化</button>
+  </div>
+  <table>
+    <thead><tr><th>時刻</th><th>GW</th><th>種別</th><th>メッセージ</th><th>状態</th><th></th></tr></thead>
+    <tbody>
+      <tr class="row-bad"><td class="num">12:00:00</td><td class="num">gw-107</td><td><span class="badge bad">Offline</span></td><td>3 回报失（Pull）— 最終既知: 温度 62.4°C Good</td><td>未確認</td><td><a class="gwlink" href="react-ui-preview.html?gw=gw-107#events">GW イベント ↗</a></td></tr>
+      <tr><td class="num">12:12:31</td><td class="num">gw-102</td><td><span class="badge warn">TimeSyncError</span></td><td>NTP オフセット 812ms（閾値 500ms 超過）</td><td>未確認</td><td><a class="gwlink" href="react-ui-preview.html?gw=gw-102#diagnostics">GW 診断 ↗</a></td></tr>
+      <tr><td class="num">12:22:31</td><td class="num">gw-101</td><td><span class="badge warn">DeviceAlarm</span></td><td>M-101 温度 61.2°C — 注意閾値超過</td><td>未確認</td><td><a class="gwlink" href="react-ui-preview.html?gw=gw-101#events">GW イベント ↗</a></td></tr>
+      <tr><td class="num">12:39:00</td><td class="num">gw-103</td><td><span class="badge warn">Northbound</span></td><td>MQTT WAL 滞留 1,204 件</td><td>未確認</td><td><a class="gwlink" href="react-ui-preview.html?gw=gw-103#northbound">GW ノースバウンド ↗</a></td></tr>
+      <tr><td class="num">11:05:00</td><td class="num">gw-103</td><td><span class="badge info">既知問題</span></td><td>倉庫 NW 断（毎正時 60s）</td><td>抑制中 ・ 期限 <b class="num">2027-01-31</b></td><td>—</td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">未確認イベントの一覧・既知問題の登録・抑制管理（<b>抑制は期限必須</b>、§5.6.11）。アラームの正本は各 GW（#85 / #21）で、Fleet は未確認のみ集約。</div>
+</div>
+
+<!-- ============ アドレス空間編集 ============ -->
+<div class="page" id="page-edit">
+  <div class="cards" style="grid-template-columns:1fr 1fr 1fr">
+    <div class="card"><div class="label">対象ゲートウェイ（ヘッダ常時表示）</div><div class="value" style="font-size:20px">gw-103 ・ 倉庫</div><div class="sub">rev 41 → 編集中（チェックアウト）</div></div>
+    <div class="card"><div class="label">編集入口の原則</div><div class="value" style="font-size:20px">ここが唯一の編集口</div><div class="sub">§5.1 / §5.2 の編集コンポーネントをそのまま使用</div></div>
+    <div class="card warn"><div class="label">競合管理</div><div class="value" style="font-size:20px">チェックアウト</div><div class="sub">同一 GW の同時編集はロック、楽観検証で最終ガード</div></div>
+  </div>
+  <div class="as-toolbar" style="display:flex;gap:10px;margin-bottom:16px">
+    <button class="btn primary" onclick="toast('info','チェックアウト','gw-103 の rev 41 を編集用に取得（競合ロック・監査記録）')">チェックアウト</button>
+    <select class="filter-input"><option>テンプレートから作成: 第1ライン構造を参照</option></select>
+    <div class="spacer"></div>
+    <button class="btn" onclick="toast('info','検証','チェックイン前に GW 側検証（UA0012 等）をプレビュー')">検証</button>
+    <button class="btn primary" onclick="toast('info','チェックイン → 展開','gw-103 に rev 42 を展開（4 目承認 + 楽観ロック検証、§5.6.3）')">チェックイン / 展開</button>
+  </div>
+  <div class="bottom-tabs" style="margin-top:0">
+    <div class="tab-bar"><div class="tab on">XML（糖衣）</div><div class="tab">差分</div></div>
+    <div class="tab-body" style="max-height:240px">
+<span class="xml-src"><span class="ln">1</span><span class="tag">&lt;Device</span> <span class="attr">id</span>=<span class="val">"plc-warehouse-01"</span> <span class="attr">driver</span>=<span class="val">"modbus-tcp"</span><span class="tag">&gt;</span></span>
+<span class="xml-src"><span class="ln">2</span><span class="cmt">// 編集コンポーネントは GW コンソールと同一（このページは Fleet からの編集口のみ）</span></span>
+<span class="xml-src"><span class="ln">3</span>&nbsp;&nbsp;<span class="tag">&lt;Variable</span> <span class="attr">name</span>=<span class="val">"Tank305/Temp"</span> <span class="attr">reg</span>=<span class="val">"HR:40110"</span> <span class="attr">unit</span>=<span class="val">"°C"</span><span class="tag">/&gt;</span> <span class="cmt">← T-305 の紐づけ候補</span></span>
+<span class="xml-src"><span class="ln">4</span><span class="tag">&lt;/Device&gt;</span></span>
+    </div>
+  </div>
+  <div class="note-line">編集の正本は各 GW（§2.1）だが、<b>編集の入口は Fleet に集約</b>（§5.6.3）。チェックアウト → 編集 → 検証 → チェックイン（4 目承認）→ 展開。GW の Web コンソールでは Read-only になる。</div>
+</div>
+
+</main>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+  const titles = { overview: 'Fleet ダッシュボード', gws: 'ゲートウェイ一覧', devices: '設備台帳（§5.6.4）', map: '工場マップ', topology: '接続図（Fleet ↔ GW）', ota: '更新管理（§5.6.7）', diff: '設定比較 / 横断配布（§5.6.8）', alarms: 'アラーム', edit: 'アドレス空間編集（§5.6.3）' };
+  function show(page, el) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById('page-' + page).classList.add('active');
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    if (el) el.classList.add('active');
+    document.getElementById('page-title').textContent = titles[page];
+    try { history.replaceState(null, '', '/' + (page === 'overview' ? '' : page)); } catch (e) {}
+  }
+  function openGw(id) { window.open('react-ui-preview.html?gw=' + id, '_blank'); }
+  function toast(kind, title, msg) {
+    const t = document.createElement('div');
+    t.className = 'toast ' + kind;
+    t.innerHTML = '<b>' + title + '</b><span>' + msg + '</span>';
+    document.getElementById('toasts').appendChild(t);
+    setTimeout(() => t.remove(), 4200);
+  }
+</script>
+</body>
+</html>
