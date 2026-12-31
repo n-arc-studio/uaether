@@ -315,6 +315,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
       サーバーログ
     </div>
+    <div class="nav-item" data-page="trace" onclick="show('trace', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h16" stroke-dasharray="3 3"/><circle cx="9" cy="12" r="3"/></svg>
+      トレースダンプ
+    </div>
     <div class="nav-label">保守</div>
     <div class="nav-item" data-page="ota" onclick="show('ota', this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
@@ -347,6 +351,10 @@
       証明書
     </div>
     <div class="nav-label">統合管理</div>
+    <div class="nav-item" data-page="topology" onclick="show('topology', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M7.3 11 9.7 11M7.3 13 9.9 13.4M14.2 10.9 16.7 6.6M14.2 13.1 16.7 17.4"/></svg>
+      接続図
+    </div>
     <div class="nav-item" data-page="fleet" onclick="show('fleet', this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M17.5 14v7M14 17.5h7"/></svg>
       ゲートウェイ群
@@ -1170,6 +1178,90 @@ v5  12:10:01  suzuki   初回登録</pre></div>
   </table>
   <div class="note-line">接続モデルは Fleet→GW の Pull（§5.6.6）。詳細画面は「そのゲートウェイに接続した通常クライアント」と同一。アドレス空間編集の正本は各 GW（一元編集は §5.6.3 のチェックアウト / 展開フロー）。</div>
 </div>
+<!-- ================================================================ -->
+<!-- ============ 接続トレースダンプ（O10） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-trace">
+  <div class="cards">
+    <div class="card"><div class="label">リングバッファ</div><div class="value" style="font-size:20px">常時稼働</div><div class="sub">直近 256 MB / 50 万フレーム ・ 低負換保全</div></div>
+    <div class="card"><div class="label">アクティブな条件キャプチャ</div><div class="value">1</div><div class="sub">plc-modbus-002 エラー検知時 +30s</div></div>
+    <div class="card"><div class="label">ガードレール</div><div class="value" style="font-size:20px">5 MB/s 上限</div><div class="sub">自動停止: 1 時間 or 2 GB</div></div>
+    <div class="card"><div class="label">traceId 相関</div><div class="value" style="font-size:20px">UA0012 系</div><div class="sub">エラー ↔ フレーム ↔ ログを相互ジャンプ</div></div>
+  </div>
+
+  <div class="as-toolbar">
+    <button class="btn primary" onclick="openModal('m-trace')">＋ キャプチャ条件作成</button>
+    <select style="background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:6px 10px;font-size:12px">
+      <option>対象: plc-modbus-002（Modbus TCP）</option><option>plc-modbus-001（Modbus TCP）</option><option>opcua-client-001（UA）</option>
+    </select>
+    <div class="chips"><span class="chip on">フレーム</span><span class="chip">セッション確立（DNS/TCP/TLS）</span><span class="chip">全エラー段階</span></div>
+    <div class="spacer"></div>
+    <label style="font-size:12px;color:var(--text-dim);display:flex;align-items:center;gap:6px"><input type="checkbox" checked style="accent-color:var(--accent)"> LIVE</label>
+    <button class="btn" onclick="toast('info','トレースエクスポート','サポート用バンドル生成（traceId・キャプチャ条件・リングサマリを添付 → #81 の診断ダンプに相乗り）')">トレースエクスポート</button>
+  </div>
+  <table>
+    <thead><tr><th>時刻（ms）</th><th>方向</th><th>traceId</th><th>ファンクション</th><th>アドレス / データ</th><th>結果</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="num">12:41:03.204</td><td>→ plc-002</td><td class="num" style="color:var(--accent);cursor:pointer" onclick="toast('info','traceId','同じ traceId の全フレーム・ログ・監査へジャンプ')">tr-88a2f1</td><td class="num">03 Read HR</td><td class="num">40010 ×2</td><td><span class="badge ok">応答 8ms</span></td><td></td></tr>
+      <tr class="row-bad"><td class="num">12:40:58.001</td><td>→ plc-002</td><td class="num" style="color:var(--accent);cursor:pointer" onclick="toast('info','traceId','同じ traceId に集約: サーバーログ 2 行・デバイス再接続イベント')">tr-77de10</td><td class="num">03 Read HR</td><td class="num">40010 ×2</td><td><span class="badge bad">TIMEOUT 2000ms</span></td><td><button class="btn sm" onclick="toast('info','この前後を表示','検知 -30s / +30s のリングをスナップショット')">前後 30s</button></td></tr>
+      <tr class="row-bad"><td class="num">12:40:56.000</td><td>← plc-002</td><td class="num" style="color:var(--accent);cursor:pointer">tr-77de10</td><td class="num">—</td><td class="num">TCP RST by peer</td><td><span class="badge bad">切断</span></td><td></td></tr>
+      <tr><td class="num">12:40:52.311</td><td>セッション</td><td class="num" style="color:var(--accent);cursor:pointer">tr-77de10</td><td class="num">確立</td><td class="num">DNS 2ms → TCP 4ms → （TLS なし）</td><td><span class="badge ok">OK</span></td><td></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">フレーム単位の Modbus / UA 通信をリングバッファで常時低負荷保全。条件トリガ（DeviceId・エラー種別）で自動スナップショット。traceId でエラーモデル（§5.3.1）・サーバーログ・監査ログを相互参照。SecretRef 相当の認証フレームはマスキングして記録（§9.4）。</div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ 接続図 / トポロジー（T1） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-topology">
+  <div class="as-toolbar">
+    <div class="chips"><span class="chip on">階層</span><span class="chip">Force</span></div>
+    <div class="chips"><span class="chip on">設備〜GW</span><span class="chip">+ ノースバウンド</span><span class="chip">+ Reverse（Fleet）</span></div>
+    <div class="spacer"></div>
+    <button class="btn" onclick="toast('info','レイアウト保存','手動で固定した位置を保存（ブラウザ別でなくサーバー側）')">レイアウト保存</button>
+    <button class="btn" onclick="toast('info','CSV','グラフ構造をエクスポート（設備台帳 §5.6.4 と突合可能）')">CSV</button>
+  </div>
+  <div class="bottom-tabs" style="margin-top:0">
+    <svg viewBox="0 0 880 420" style="width:100%;display:block;padding:14px;font-family:var(--mono)">
+      <defs><marker id="arw" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 6 3 0 6" fill="#4f8ef7"/></marker></defs>
+      <g stroke="#2b3145" stroke-width="1.5" fill="none">
+        <path d="M120 105 H 230" stroke="#34c97a"/><path d="M120 175 H 230" stroke="#34c97a"/>
+        <path d="M120 265 H 230" stroke="#f05a5a" stroke-dasharray="5 4"/><path d="M120 335 H 230" stroke="#f05a5a" stroke-dasharray="5 4"/>
+        <path d="M330 140 H 430" stroke="#34c97a"/><path d="M330 300 H 430" stroke="#e8b93e"/>
+        <path d="M530 140 C 620 140 620 220 700 220" stroke="#34c97a" marker-end="url(#arw)"/>
+        <path d="M530 300 C 620 300 620 240 700 240" stroke="#e8b93e" stroke-dasharray="5 4" marker-end="url(#arw)"/>
+        <path d="M480 92 V 40 H 700" stroke="#7c5cf7" stroke-dasharray="2 3" marker-end="url(#arw)"/>
+      </g>
+      <g font-size="11" fill="#8b93a7">
+        <text x="150" y="98">RS-485 bus-1</text><text x="150" y="168">RS-485 bus-1</text><text x="150" y="258">Modbus TCP</text><text x="150" y="328">Modbus TCP</text>
+        <text x="352" y="133">42 ノード</text><text x="352" y="293">28 ノード ・ Bad 28</text>
+        <text x="592" y="180">1s 間隔</text><text x="588" y="278">WAL 1,204 滞留</text>
+        <text x="560" y="33">Fleet Pull（§5.6.6）</text>
+      </g>
+      <g font-size="12">
+        <rect x="30" y="88" width="90" height="30" rx="6" fill="#171a23" stroke="#34c97a"/><text x="42" y="107" fill="#e6e9f0">M-101</text>
+        <rect x="30" y="158" width="90" height="30" rx="6" fill="#171a23" stroke="#34c97a"/><text x="42" y="177" fill="#e6e9f0">P-201</text>
+        <rect x="30" y="248" width="90" height="30" rx="6" fill="#171a23" stroke="#f05a5a"/><text x="42" y="267" fill="#e6e9f0">T-305</text>
+        <rect x="30" y="318" width="90" height="30" rx="6" fill="#171a23" stroke="#f05a5a"/><text x="42" y="337" fill="#e6e9f0">V-12</text>
+        <rect x="230" y="110" width="100" height="60" rx="8" fill="#1e2230" stroke="#34c97a"/><text x="244" y="135" fill="#e6e9f0">plc-001</text><text x="244" y="155" fill="#8b93a7" font-size="10">Modbus TCP</text>
+        <rect x="230" y="270" width="100" height="60" rx="8" fill="#1e2230" stroke="#e8b93e"/><text x="244" y="295" fill="#e6e9f0">plc-002</text><text x="244" y="315" fill="#e8b93e" font-size="10">再接続 3/5</text>
+        <rect x="430" y="112" width="100" height="56" rx="8" fill="#171a23" stroke="#34c97a"/><text x="452" y="137" fill="#e6e9f0">gw-101</text><text x="447" y="157" fill="#8b93a7" font-size="10">rev 42</text>
+        <rect x="430" y="272" width="100" height="56" rx="8" fill="#171a23" stroke="#e8b93e"/><text x="452" y="297" fill="#e6e9f0">gw-103</text><text x="447" y="317" fill="#e8b93a7" font-size="10">rev 41</text>
+        <rect x="700" y="206" width="120" height="48" rx="8" fill="#1e2230" stroke="#4f8ef7"/><text x="714" y="226" fill="#e6e9f0">mqtt-01 MES</text><text x="714" y="244" fill="#8b93a7" font-size="10">812,044 送信</text>
+        <rect x="700" y="26" width="120" height="40" rx="8" fill="#1e2230" stroke="#7c5cf7"/><text x="714" y="51" fill="#e6e9f0">Fleet Manager</text>
+      </g>
+    </svg>
+    <div class="tab-bar"><div class="tab on">凡例 / ドリルダウン</div></div>
+    <div class="tab-body" style="max-height:none;font-family:inherit">
+      <span style="display:inline-flex;align-items:center;gap:6px;margin-right:22px"><span class="dot ok"></span> Online</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;margin-right:22px"><span class="dot warn"></span> Degraded（エラー率 / Backpressure ラベル付き）</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;margin-right:22px"><span class="dot bad"></span> Offline（点線エッジ）</span>
+      <span style="font-size:11px;color:var(--text-dim)">ノードクリック → デバイス / ノースバウンド / ノード画面へドリルダウン。Babylon.js 2D（#8 と同一シーン基盤）で描画、1000 ノードは LOD 化。</span>
+    </div>
+  </div>
+  <div class="note-line">設備 ↔ バス（シリアル共有 §6.5）↔ ドライバ ↔ GW ↔ ノースバウンドまでを 1 画面で。状態は SignalR でリアルタイム更新（#62 のストリーム再利用）。レイアウトは自動（階層 / Force）＋手動固定保存。</div>
+</div>
 
 </main>
 
@@ -1370,6 +1462,29 @@ v5  12:10:01  suzuki   初回登録</pre></div>
   </div>
 </div>
 
+<div class="overlay" id="m-trace">
+  <div class="modal" style="width:520px">
+    <div class="m-head">キャプチャ条件作成（O10）</div>
+    <div class="m-body" style="color:var(--text)">
+      <div class="detail-grid" style="margin-bottom:8px">
+        <div class="field"><label>対象 DeviceId</label>
+          <select style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"><option>plc-modbus-002</option><option>plc-modbus-001</option><option>opcua-client-001</option><option>全デバイス（ガードレール厳格化）</option></select></div>
+        <div class="field"><label>トリガ</label>
+          <select style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"><option>エラー検知時（タイムアウト / RST / TLS 失敗）</option><option>品質 Bad 遷移時</option><option>手動（待機なし）</option></select></div>
+        <div class="field"><label>捕捉範囲</label>
+          <select style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"><option>検知 -30s / +30s（リングから）</option><option>-2s / +10s</option><option>検知から継続（上限 10 分）</option></select></div>
+        <div class="field"><label>レイヤ</label>
+          <select style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"><option>フレーム + セッション確立</option><option>フレームのみ</option><option>全段階（DNS / TCP / TLS / セッション）</option></select></div>
+      </div>
+      <div class="note-line" style="margin-top:4px">ガードレール: レート上限 5 MB/s ・ 最大 2 GB or 1 時間で自動停止。認証フレームはマスキング記録（§9.4）。生成物は traceId でサーバーログ / 監査と相関。</div>
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-trace')">キャンセル</button>
+      <button class="btn primary" onclick="closeModal('m-trace');toast('ok','キャプチャ条件を有効化しました','trig: plc-modbus-002 / エラー検知時 ±30s（監査記録）')">有効化</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay" id="m-adddevice">
   <div class="modal" style="width:560px">
     <div class="m-head">デバイス追加（V5）</div>
@@ -1428,7 +1543,7 @@ v5  12:10:01  suzuki   初回登録</pre></div>
 
 <script>
   const titles = { dashboard: 'ダッシュボード', devices: 'デバイス', addressspace: 'アドレス空間',
-    diagnostics: '診断（O1）', events: 'イベント / アラーム履歴（O6）', trends: '履歴トレンド（O7）', logs: 'サーバーログ（O2）',
+    diagnostics: '診断（O1）', events: 'イベント / アラーム履歴（O6）', trends: '履歴トレンド（O7）', logs: 'サーバーログ（O2）', trace: '接続トレースダンプ（O10）', topology: '接続図 / トポロジー（T1）',
     ota: '更新（OTA・O4）', backup: 'バックアップ / リストア（O5）', northbound: 'ノースバウンド / 接続（N1-N3）', scripts: 'スクリプト（S1/S2）',
     users: 'ユーザー管理 / 監査（AU4・AC1）', approvals: '承認キュー（4 目原則・AU7）', certs: '証明書（O3・§9.5）', fleet: 'ゲートウェイ群（Fleet Manager・§5.6）' };
   function show(page, el) {
