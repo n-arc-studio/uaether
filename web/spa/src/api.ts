@@ -7,7 +7,7 @@ export interface DiagnosticsDto {
   nodeCount: number; revision: number; uaServerRunning: boolean; sessionCount: number;
   monitoredItemCount: number; isReady: boolean;
 }
-export interface DeviceDto { deviceId: string; protocol: string; displayName: string; state: string; nodeCount: number }
+export interface DeviceDto { deviceId: string; protocol: string; displayName: string; state: string; nodeCount: number; isVirtual: boolean }
 export interface NodeDto {
   nodeId: string; browseName: string; displayName: string; nodeClass: string; parentNodeId?: string | null;
   dataType?: string | null; accessLevel: string; valueRank: number; deviceId?: string | null; unit?: string | null;
@@ -74,7 +74,7 @@ export interface AuditFilter {
 }
 
 export const AUDIT_ACTIONS = [
-  'Read', 'Write', 'Call', 'ConfigChange', 'Connect', 'Disconnect', 'Subscribe', 'Unsubscribe',
+  'Read', 'Write', 'Call', 'ConfigChange', 'Connect', 'Disconnect', 'Reconnect', 'Subscribe', 'Unsubscribe',
   'FileTransfer', 'Update', 'Login', 'Logout', 'LoginFailed', 'SessionTimeout',
   'CertificateTrust', 'Security', 'HistoryUpdate', 'Event',
 ] as const;
@@ -168,6 +168,8 @@ export const api = {
     request<DeviceDto[]>(`/devices/${encodeURIComponent(id)}/connect`, { method: 'POST' }),
   disconnectDevice: (id: string) =>
     request<DeviceDto[]>(`/devices/${encodeURIComponent(id)}/disconnect`, { method: 'POST' }),
+  reconnectDevice: (id: string) =>
+    request<DeviceDto[]>(`/devices/${encodeURIComponent(id)}/reconnect`, { method: 'POST' }),
   authStatus: () => request<AuthStatusDto>('/auth/status'),
   me: () => request<CurrentUserDto>('/auth/me'),
   addressSpace: () => request<AddressSpaceDto>('/address-space'),

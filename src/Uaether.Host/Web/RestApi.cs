@@ -137,6 +137,11 @@ public static class RestApi
             .WithSummary("デバイスに接続する")
             .Produces<IReadOnlyList<ApiContracts.DeviceDto>>();
 
+        api.MapPost("/devices/{deviceId}/reconnect", ReconnectDeviceAsync)
+            .WithName("ReconnectDevice")
+            .WithSummary("デバイスを今すぐ再接続する（自動バックオフを待たない、→ Issue #61 / V6）")
+            .Produces<IReadOnlyList<ApiContracts.DeviceDto>>();
+
         api.MapPost("/devices/{deviceId}/disconnect", DisconnectDeviceAsync)
             .WithName("DisconnectDevice")
             .WithSummary("デバイスを切断する")
@@ -507,6 +512,24 @@ public static class RestApi
         try
         {
             await backend.ConnectDeviceAsync(deviceId, cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ApiError.ToProblem("UNAVAILABLE", ex.Message);
+        }
+
+        return Results.Ok(backend.GetDevices().Select(d => d.ToDto()).ToArray());
+    }
+
+    private static async Task<IResult> ReconnectDeviceAsync(
+        UaetherBackend backend,
+        string deviceId,
+        System.Security.Claims.ClaimsPrincipal user,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await backend.ReconnectDeviceAsync(deviceId, cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

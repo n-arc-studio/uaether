@@ -74,12 +74,14 @@ public static class ApiContracts
     /// <param name="DisplayName">表示名。</param>
     /// <param name="State">接続状態（<c>connected</c> / <c>connecting</c> / <c>disconnected</c> / <c>error</c> / <c>disabled</c>）。</param>
     /// <param name="NodeCount">割当ノード数。</param>
+    /// <param name="IsVirtual">仮想設備か（→ Issue #61 / V7、§9.1「UI・監査ログで明示」）。</param>
     public sealed record DeviceDto(
         string DeviceId,
         string Protocol,
         string DisplayName,
         string State,
-        int NodeCount);
+        int NodeCount,
+        bool IsVirtual);
 
     /// <summary>診断スナップショット（→ §12.1）。</summary>
     /// <param name="StartTime">起動時刻。</param>
@@ -379,7 +381,8 @@ public static class ApiContracts
         status.Protocol,
         status.DisplayName,
         status.State.ToString().ToLowerInvariant(),
-        status.NodeCount);
+        status.NodeCount,
+        status.IsVirtual);
 
     /// <summary>バックエンド診断 → DTO。</summary>
     /// <param name="diagnostics">内部の診断スナップショット。</param>
