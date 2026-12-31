@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   api, AUDIT_ACTIONS,
   type AddressSpaceDiffDto, type AuditFilter, type AuditRecordDto, type DeviceDto,
-  type NodeAttributesBody, type NodeDto, type LiveValueDto,
+  type DriverMappingDto, type NodeAttributesBody, type NodeDto, type LiveValueDto, type SetDriverMappingBody,
 } from './api';
 import { useLoad } from './useLoad';
 import { useToast } from './toast';
@@ -306,6 +306,58 @@ export function AddressSpacePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, sel?.browseName, sel?.displayName, sel?.nodeClass, sel?.dataType, sel?.accessLevel, sel?.valueRank]);
 
+  // ── A15: ドライバ割当フォーム（→ Issue #65）──
+  const devices = useLoad(() => api.devices(), []);
+  const [serverMapping, setServerMapping] = useState<DriverMappingDto | null>(null);
+  const [mapForm, setMapForm] = useState<MappingForm | null>(null);
+  const [unlinkOpen, setUnlinkOpen] = useState(false);
+  useEffect(() => {
+    if (!selected) { setServerMapping(null); setMapForm(null); return; }
+    let alive = true;
+    api.driverMapping(selected).then((m) => {
+      if (!alive) { return; }
+      setServerMapping(m);
+      setMapForm(seedMapping(m));
+    }, () => { if (alive) { setServerMapping(null); setMapForm(null); } });
+    return () => { alive = false; };
+  }, [selected, data?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const mappingDirty = serverMapping !== null && mapForm !== null && mappingDiffers(serverMapping, mapForm);
+
+  const applyMapping = async (unlink: boolean) => {
+    if (!sel || !mapForm || !data) { return; }
+    setBusy(true);
+    try {
+      const body: SetDriverMappingBody = { expectedRevision: data.revision };
+      if (unlink) {
+        body.deviceId = '';
+      } else if (sel.nodeClass === 'method') {
+        body.deviceId = mapForm.deviceId;
+        body.writeTarget = mapForm.writeTarget;
+        body.writeValue = mapForm.writeValue;
+      } else {
+        body.deviceId = mapForm.deviceId;
+        body.registerType = mapForm.registerType;
+        body.address = mapForm.address;
+        body.srcType = mapForm.srcType;
+        body.scale = mapForm.scale;
+        body.unit = mapForm.unit;
+        body.rangeLow = mapForm.rangeLow;
+        body.rangeHigh = mapForm.rangeHigh;
+      }
+      const res = await api.setDriverMapping(sel.nodeId, body);
+      push('success', unlink
+        ? `割当を解除しました（${sel.displayName}: rev ${res.revision}、Undo 可）。`
+        : `割当を適用しました（${sel.displayName}: rev ${res.revision}、Undo 可）。`);
+      setUnlinkOpen(false);
+      reloadAll();
+    } catch (err) {
+      push('error', `割当の適用に失敗しました: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const tree = useMemo(() => buildTree(liveNodes.data?.nodes ?? []), [liveNodes.data]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const rows = useMemo(() => flattenTree(tree, collapsed), [tree, collapsed]);
@@ -551,6 +603,63 @@ export function AddressSpacePage() {
                   </select></div>
               </div>
 
+              {(sel.nodeClass === 'variable' || sel.nodeClass === 'method') && mapForm && (
+                <div className="group-box">
+                  <h4>── ドライバ割当 ──
+                    {serverMapping?.deviceId
+                      ? <span className="badge badge-device-connected">割当済み</span>
+                      : <span className="badge badge-warn">未割当</span>}
+                  </h4>
+                  <div className="detail-grid">
+                    <div className="field"><label htmlFor="dm-device">Device</label>
+                      <select id="dm-device" value={mapForm.deviceId} onChange={(e) => setMapForm({ ...mapForm, deviceId: e.target.value })}>
+                        <option value="">（割当なし）</option>
+                        {(devices.data ?? []).map((d) => <option key={d.deviceId} value={d.deviceId}>{d.deviceId}</option>)}
+                      </select></div>
+                    {sel.nodeClass === 'method' ? (
+                      <>
+                        <div className="field"><label htmlFor="dm-wt">WriteTarget</label>
+                          <input id="dm-wt" value={mapForm.writeTarget} onChange={(e) => setMapForm({ ...mapForm, writeTarget: e.target.value })} /></div>
+                        <div className="field"><label htmlFor="dm-wv">WriteValue</label>
+                          <input id="dm-wv" value={mapForm.writeValue} onChange={(e) => setMapForm({ ...mapForm, writeValue: e.target.value })} /></div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="field"><label htmlFor="dm-reg">RegType</label>
+                          <select id="dm-reg" value={mapForm.registerType} onChange={(e) => setMapForm({ ...mapForm, registerType: e.target.value })}>
+                            <option value="">—</option>
+                            {['Holding', 'Coil', 'Input'].map((t) => <option key={t} value={t}>{t}</option>)}
+                            {mapForm.registerType !== '' && !['Holding', 'Coil', 'Input'].includes(mapForm.registerType) && <option value={mapForm.registerType}>{mapForm.registerType}</option>}
+                          </select></div>
+                        <div className="field"><label htmlFor="dm-addr">Address</label>
+                          <input id="dm-addr" value={mapForm.address} onChange={(e) => setMapForm({ ...mapForm, address: e.target.value })} /></div>
+                        <div className="field"><label htmlFor="dm-src">SrcType</label>
+                          <select id="dm-src" value={mapForm.srcType} onChange={(e) => setMapForm({ ...mapForm, srcType: e.target.value })}>
+                            <option value="">—</option>
+                            {DATA_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                            {mapForm.srcType !== '' && !DATA_TYPES.includes(mapForm.srcType) && <option value={mapForm.srcType}>{mapForm.srcType}</option>}
+                          </select></div>
+                        <div className="field"><label htmlFor="dm-scale">Scale</label>
+                          <input id="dm-scale" value={mapForm.scale} placeholder="1" onChange={(e) => setMapForm({ ...mapForm, scale: e.target.value })} /></div>
+                        <div className="field"><label htmlFor="dm-unit">単位</label>
+                          <input id="dm-unit" value={mapForm.unit} onChange={(e) => setMapForm({ ...mapForm, unit: e.target.value })} /></div>
+                        <div className="field"><label htmlFor="dm-rl">レンジ下限</label>
+                          <input id="dm-rl" value={mapForm.rangeLow} onChange={(e) => setMapForm({ ...mapForm, rangeLow: e.target.value })} /></div>
+                        <div className="field"><label htmlFor="dm-rh">レンジ上限</label>
+                          <input id="dm-rh" value={mapForm.rangeHigh} onChange={(e) => setMapForm({ ...mapForm, rangeHigh: e.target.value })} /></div>
+                      </>
+                    )}
+                  </div>
+                  <div className="group-note">割当変更は <b>rev +1（Undo 可）</b>。適用前に検証（DeviceId 存在・アドレス妥当性・型整合）を実行</div>
+                  <div className="panel-foot">
+                    <button className="primary" onClick={() => void applyMapping(false)}
+                      disabled={busy || !mappingDirty || mapForm.deviceId === ''}>割当を更新</button>
+                    <button className="btn-danger" onClick={() => setUnlinkOpen(true)}
+                      disabled={busy || !serverMapping?.deviceId}>割当を解除</button>
+                  </div>
+                </div>
+              )}
+
               {sel.nodeClass === 'variable' && (
                 <div className="live-preview">
                   <span className="field-label">── ライブプレビュー ──</span>
@@ -582,6 +691,26 @@ export function AddressSpacePage() {
         aria-label="糖衣 XML エディタ"
         spellCheck={false}
       />
+
+      {unlinkOpen && sel && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="ドライバ割当の解除"
+          onClick={(e) => { if (e.target === e.currentTarget) { setUnlinkOpen(false); } }}>
+          <div className="modal">
+            <div className="modal-head">ドライバ割当の解除</div>
+            <div className="modal-body">
+              <p><b>{sel.displayName}</b>（{sel.nodeId}）の割当 <span className="mono">{serverMapping?.deviceId}</span> を解除します。</p>
+              <p className="badge-bad" style={{ display: 'inline-block', padding: '6px 10px', borderRadius: 6 }}>
+                解除後、このノードの品質は <b>Bad</b> になります（{sel.nodeClass === 'method' ? 'メソッド実行（書き込み）も不可' : 'ライブ値は更新されません'}）。
+              </p>
+              <p className="muted">rev {data.revision} → {data.revision + 1}（Undo 可）</p>
+            </div>
+            <div className="modal-foot">
+              <button onClick={() => setUnlinkOpen(false)}>キャンセル</button>
+              <button className="btn-danger" onClick={() => void applyMapping(true)} disabled={busy}>解除</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {applyOpen && (
         <div className="overlay" role="dialog" aria-modal="true" aria-label="アドレス空間の適用"
@@ -641,6 +770,45 @@ const DATA_TYPES = ['Double', 'Single', 'Int32', 'UInt32', 'Int64', 'UInt64', 'B
 
 /** 糖衣 XML の NodeClass 属性は先頭大文字（SugarNormalizer.ParseNodeClass と対応）。 */
 const CAP_NODE_CLASS: Record<string, string> = { variable: 'Variable', object: 'Object', method: 'Method' };
+
+// ── ドライバ割当フォーム系（→ Issue #65 / UIUX.md §7 A15）──
+
+interface MappingForm {
+  deviceId: string; registerType: string; address: string; srcType: string;
+  scale: string; offset: string; unit: string;
+  writeTarget: string; writeValue: string;
+  rangeLow: string; rangeHigh: string;
+}
+
+function seedMapping(m: DriverMappingDto): MappingForm {
+  return {
+    deviceId: m.deviceId ?? '',
+    registerType: m.registerType ?? '',
+    address: m.address ?? '',
+    srcType: m.srcType ?? '',
+    scale: m.scale === '1' ? '' : m.scale,
+    offset: m.offset === '0' ? '' : m.offset,
+    unit: m.unit ?? '',
+    writeTarget: m.writeTarget ?? '',
+    writeValue: m.writeValue ?? '',
+    rangeLow: m.rangeLow ?? '',
+    rangeHigh: m.rangeHigh ?? '',
+  };
+}
+
+function mappingDiffers(m: DriverMappingDto, f: MappingForm): boolean {
+  return f.deviceId !== (m.deviceId ?? '')
+    || f.registerType !== (m.registerType ?? '')
+    || f.address !== (m.address ?? '')
+    || f.srcType !== (m.srcType ?? '')
+    || f.scale !== (m.scale === '1' ? '' : m.scale)
+    || f.offset !== (m.offset === '0' ? '' : m.offset)
+    || f.unit !== (m.unit ?? '')
+    || f.writeTarget !== (m.writeTarget ?? '')
+    || f.writeValue !== (m.writeValue ?? '')
+    || f.rangeLow !== (m.rangeLow ?? '')
+    || f.rangeHigh !== (m.rangeHigh ?? '');
+}
 
 function seedForm(n: NodeDto): NodeForm {
   return {

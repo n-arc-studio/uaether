@@ -60,6 +60,9 @@ public enum EditOperationKind
     /// <summary>既存ノードの属性のみ部分更新する（子要素は保持、→ Issue #64 / A1）。</summary>
     ModifyAttributes,
 
+    /// <summary>ノードの DriverMapping 子要素を割当 / 更新 / 解除する（→ Issue #65 / A15）。</summary>
+    SetDriverMapping,
+
     /// <summary>ノードを削除する。</summary>
     Remove,
 
@@ -450,6 +453,19 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
             ]);
         }
 
+        // 割当時の DeviceId 存在チェック（→ Issue #65 / A15「不明な DeviceId → UA0012」）
+        if (request.Kind == EditOperationKind.SetDriverMapping
+            && request.Attributes?.GetValueOrDefault("DeviceId") is { Length: > 0 } targetDevice
+            && !ConfiguredDeviceIds().Contains(targetDevice, StringComparer.Ordinal))
+        {
+            Audit(AuditAction.ConfigChange, request.NodeId, actor, success: false, statusCode: "VALIDATION_ERROR", details: $"{editDetails} / UA0012 {targetDevice}");
+            return new EditResult(Revision,
+            [
+                new Diagnostic(DiagnosticSeverity.Error, "UA0012",
+                    $"不明な DeviceId \"{targetDevice}\" — デバイス設定に存在しません。", null),
+            ]);
+        }
+
         var diagnostics = Validate(newXml);
         if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
         {
@@ -629,6 +645,68 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
                 break;
             }
 
+            case EditOperationKind.SetDriverMapping:
+            {
+                var existing = FindNodeElement(nodes, ns, request.NodeId);
+                var attributes = request.Attributes
+                    ?? throw new InvalidOperationException("SetDriverMapping には Attributes が必要です。");
+
+                attributes.TryGetValue("DeviceId", out var deviceId);
+                var mapping = existing.Element(ns + "DriverMapping");
+                if (string.IsNullOrWhiteSpace(deviceId))
+                {
+                    // 割当解除（解除後は品質 Bad になる — 影響は UI 側で確認する → Issue #65）
+                    mapping?.Remove();
+                }
+                else
+                {
+                    if (mapping is null)
+                    {
+                        mapping = new XElement(ns + "DriverMapping");
+                        InsertSugarChild(existing, ns, mapping);
+                    }
+                    else
+                    {
+                        mapping.RemoveAttributes();
+                    }
+
+                    foreach (var (name, value) in attributes)
+                    {
+                        if (name is "RangeLow" or "RangeHigh" || string.IsNullOrEmpty(value))
+                        {
+                            continue;
+                        }
+
+                        mapping.SetAttributeValue(name, value);
+                    }
+                }
+
+                // レンジ（→ <uaether:EURange>。RangeLow / RangeHigh の両方が空なら削除）
+                if (attributes.ContainsKey("RangeLow") || attributes.ContainsKey("RangeHigh"))
+                {
+                    var low = attributes.GetValueOrDefault("RangeLow");
+                    var high = attributes.GetValueOrDefault("RangeHigh");
+                    var range = existing.Element(ns + "EURange");
+                    if (string.IsNullOrWhiteSpace(low) && string.IsNullOrWhiteSpace(high))
+                    {
+                        range?.Remove();
+                    }
+                    else
+                    {
+                        if (range is null)
+                        {
+                            range = new XElement(ns + "EURange");
+                            InsertSugarChild(existing, ns, range);
+                        }
+
+                        range.SetAttributeValue("Low", low);
+                        range.SetAttributeValue("High", high);
+                    }
+                }
+
+                break;
+            }
+
             case EditOperationKind.Remove:
             {
                 var existing = FindNodeElement(nodes, ns, request.NodeId);
@@ -670,6 +748,43 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
 
         return doc.ToString();
     }
+
+    /// <summary>NodeType の XSD シーケンス順（→ uaether-sugar.xsd NodeType）。</summary>
+    private static readonly string[] SugarChildOrder =
+    [
+        "DeviceRef", "DriverMapping", "Transform", "EngineeringUnits", "EURange", "InstrumentRange",
+        "ValuePrecision", "AlarmLimits", "StateMachine", "SceneObject", "StateMapping", "Arguments",
+        "Operation", "Publish",
+    ];
+
+    /// <summary>Node 子要素を XSD シーケンス順を保つ位置に挿入する（→ Issue #65）。</summary>
+    private static void InsertSugarChild(XElement node, XNamespace ns, XElement child)
+    {
+        var order = Array.IndexOf(SugarChildOrder, child.Name.LocalName);
+        var after = node.Elements()
+            .LastOrDefault(e => e.Name.Namespace == ns
+                && Array.IndexOf(SugarChildOrder, e.Name.LocalName) is var idx && idx >= 0 && idx < order);
+        if (after is not null)
+        {
+            after.AddAfterSelf(child);
+        }
+        else if (node.Elements().FirstOrDefault(e => e.Name.Namespace == ns) is { } first)
+        {
+            first.AddBeforeSelf(child);
+        }
+        else
+        {
+            node.Add(child);
+        }
+    }
+
+    /// <summary>設定済みのデバイス ID 一覧（Uaether:Devices、→ Issue #65 の割当検証）。</summary>
+    private IEnumerable<string> ConfiguredDeviceIds() =>
+        _configuration.GetSection("Uaether:Devices")
+            .GetChildren()
+            .Select(section => section["DeviceId"] ?? section.Key)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id!)!;
 
     private static XElement FindNodeElement(XElement nodes, XNamespace ns, string? nodeId)
     {
