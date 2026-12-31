@@ -29,12 +29,19 @@ public sealed class LiveValueEventArgs(IReadOnlyList<LiveValueUpdate> Updates) :
 }
 
 /// <summary>デバイス状態のスナップショット。</summary>
+/// <param name="DeviceId">デバイス ID。</param>
+/// <param name="Protocol">ドライバプロトコル。</param>
+/// <param name="DisplayName">表示名。</param>
+/// <param name="State">接続状態。</param>
+/// <param name="NodeCount">割当ノード数。</param>
+/// <param name="IsVirtual">仮想設備か（→ Issue #61 / V7、§9.1「UI・監査ログで明示」）。</param>
 public sealed record DeviceStatus(
     string DeviceId,
     string Protocol,
     string DisplayName,
     DriverConnectionState State,
-    int NodeCount);
+    int NodeCount,
+    bool IsVirtual);
 
 /// <summary>バックエンドの診断スナップショット。</summary>
 public sealed record BackendDiagnostics(
@@ -255,7 +262,8 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
                 d.Driver.ProtocolName,
                 d.Configuration.DisplayName,
                 d.Driver.State,
-                _model.Nodes.Count(n => n.DriverMapping?.DeviceId == d.Configuration.DeviceId)))
+                _model.Nodes.Count(n => n.DriverMapping?.DeviceId == d.Configuration.DeviceId),
+                IsVirtualProtocol(d.Driver.ProtocolName)))
             .OrderBy(d => d.DeviceId, StringComparer.Ordinal)
             .ToArray();
     }
@@ -936,11 +944,32 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         {
             var registration = GetRegistration(deviceId);
             await registration.Driver.ConnectAsync(cancellationToken).ConfigureAwait(false);
-            Audit(AuditAction.Connect, deviceId, actor);
+            Audit(AuditAction.Connect, deviceId, actor, isVirtual: IsVirtualProtocol(registration.Driver.ProtocolName));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Audit(AuditAction.Connect, deviceId, actor, success: false, statusCode: ex.GetType().Name, details: ex.Message);
+            Audit(AuditAction.Connect, deviceId, actor, success: false, statusCode: ex.GetType().Name, details: ex.Message,
+                isVirtual: TryGetIsVirtual(deviceId));
+            throw;
+        }
+    }
+
+    /// <summary>デバイスを今すぐ再接続する（自動バックオフを待たない、→ Issue #61 / V6）。</summary>
+    /// <param name="deviceId">デバイス ID。</param>
+    /// <param name="cancellationToken">取り消し。</param>
+    /// <param name="actor">実行者の認証 ID（監査用、→ Issue #3）。</param>
+    public async Task ReconnectDeviceAsync(string deviceId, CancellationToken cancellationToken, string? actor = null)
+    {
+        try
+        {
+            var registration = GetRegistration(deviceId);
+            await registration.Driver.ReconnectAsync(cancellationToken).ConfigureAwait(false);
+            Audit(AuditAction.Reconnect, deviceId, actor, isVirtual: IsVirtualProtocol(registration.Driver.ProtocolName));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Audit(AuditAction.Reconnect, deviceId, actor, success: false, statusCode: ex.GetType().Name, details: ex.Message,
+                isVirtual: TryGetIsVirtual(deviceId));
             throw;
         }
     }
@@ -955,11 +984,12 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         {
             var registration = GetRegistration(deviceId);
             await registration.Driver.DisconnectAsync(cancellationToken).ConfigureAwait(false);
-            Audit(AuditAction.Disconnect, deviceId, actor);
+            Audit(AuditAction.Disconnect, deviceId, actor, isVirtual: IsVirtualProtocol(registration.Driver.ProtocolName));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Audit(AuditAction.Disconnect, deviceId, actor, success: false, statusCode: ex.GetType().Name, details: ex.Message);
+            Audit(AuditAction.Disconnect, deviceId, actor, success: false, statusCode: ex.GetType().Name, details: ex.Message,
+                isVirtual: TryGetIsVirtual(deviceId));
             throw;
         }
     }
@@ -1009,10 +1039,19 @@ public sealed class UaetherBackend : IHostedService, IAsyncDisposable
         string? newValue = null,
         bool success = true,
         string? statusCode = null,
-        string? details = null)
+        string? details = null,
+        bool? isVirtual = null)
     {
-        _auditLog?.Log(new AuditEntry(action, target, actor, oldValue, newValue, success, statusCode, details));
+        _auditLog?.Log(new AuditEntry(action, target, actor, oldValue, newValue, success, statusCode, details, isVirtual));
     }
+
+    /// <summary>プロトコル名から仮想設備かを判定する（→ Issue #61 / V7）。</summary>
+    private static bool IsVirtualProtocol(string protocol) =>
+        string.Equals(protocol, VirtualDriver.Protocol, StringComparison.Ordinal);
+
+    /// <summary>登録済みデバイスの仮想フラグ（未登録なら null、監査失敗パス用）。</summary>
+    private bool? TryGetIsVirtual(string deviceId) =>
+        _registry.TryGet(deviceId, out var registration) ? IsVirtualProtocol(registration.Driver.ProtocolName) : null;
 
     /// <summary>書込み監査を記録する（→ §9.3「書込み監査は無効化できない」）。</summary>
     private void AuditWrite(string target, string? actor, string? oldValue, object newValue, StatusCode statusCode)

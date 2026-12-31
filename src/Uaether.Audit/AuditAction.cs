@@ -27,6 +27,9 @@ public enum AuditAction
     /// <summary>デバイス切断。</summary>
     Disconnect,
 
+    /// <summary>デバイスの手動再接続（→ Issue #61 / V6）。</summary>
+    Reconnect,
+
     /// <summary>購読の作成。</summary>
     Subscribe,
 

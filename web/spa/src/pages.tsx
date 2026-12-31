@@ -41,11 +41,12 @@ export function DashboardPage() {
   );
 }
 
-/** デバイス一覧（接続 / 切断、操作結果はトースト）。 */
+/** デバイス一覧（接続 / 今すぐ再接続 / 切断確認モーダル、操作結果はトースト、→ Issue #61 / V1・V6・V7）。 */
 export function DevicesPage() {
   const { data, loading, error, reload } = useLoad(() => api.devices());
   const { push } = useToast();
   const [busy, setBusy] = useState<string>();
+  const [disconnectTarget, setDisconnectTarget] = useState<DeviceDto>();
 
   if (loading) { return <SkeletonRows rows={4} cols={5} />; }
   if (error) { return <ErrorState error={error} onRetry={reload} />; }
@@ -53,11 +54,12 @@ export function DevicesPage() {
     return <EmptyState title="デバイスがありません" hint="config/devices.json にデバイスを宣言してください。" />;
   }
 
-  const operate = async (d: DeviceDto, kind: 'connect' | 'disconnect') => {
+  const operate = async (d: DeviceDto, kind: 'connect' | 'disconnect' | 'reconnect') => {
     setBusy(d.deviceId);
     try {
-      if (kind === 'connect') { await api.connectDevice(d.deviceId); } else { await api.disconnectDevice(d.deviceId); }
-      push('success', `${d.displayName} を${kind === 'connect' ? '接続' : '切断'}しました。`);
+      if (kind === 'connect') { await api.connectDevice(d.deviceId); } else if (kind === 'reconnect') { await api.reconnectDevice(d.deviceId); } else { await api.disconnectDevice(d.deviceId); }
+      push('success', `${d.displayName} を${kind === 'connect' ? '接続' : kind === 'reconnect' ? '再接続' : '切断'}しました。`
+        + (kind === 'disconnect' && d.nodeCount > 0 ? ` 割当ノード ${d.nodeCount} 件の品質が Bad になりました。` : ''));
       reload();
     } catch (err) {
       push('error', `${d.displayName}: ${(err as Error).message}`);
@@ -67,26 +69,54 @@ export function DevicesPage() {
   };
 
   return (
-    <table>
-      <thead>
-        <tr><th>デバイス</th><th>プロトコル</th><th>状態</th><th>ノード数</th><th></th></tr>
-      </thead>
-      <tbody>
-        {data.map((d) => (
-          <tr key={d.deviceId}>
-            <td>{d.displayName}<div className="muted mono">{d.deviceId}</div></td>
-            <td>{d.protocol}</td>
-            <td><span className={`badge badge-device-${d.state}`}>{d.state}</span></td>
-            <td>{d.nodeCount}</td>
-            <td className="row-actions">
-              {d.state === 'connected'
-                ? <button disabled={busy === d.deviceId} onClick={() => operate(d, 'disconnect')}>切断</button>
-                : <button disabled={busy === d.deviceId} onClick={() => operate(d, 'connect')}>接続</button>}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      <table>
+        <thead>
+          <tr><th>デバイス</th><th>プロトコル</th><th>状態</th><th>ノード数</th><th></th></tr>
+        </thead>
+        <tbody>
+          {data.map((d) => (
+            <tr key={d.deviceId}>
+              <td>
+                {d.displayName}{d.isVirtual && <span className="badge badge-warn" style={{ marginLeft: 8 }}>Virtual</span>}
+                <div className="muted mono">{d.deviceId}</div>
+              </td>
+              <td>{d.protocol}</td>
+              <td><span className={`badge badge-device-${d.state}`}>{d.state}</span></td>
+              <td>{d.nodeCount}</td>
+              <td className="row-actions">
+                {d.state === 'connected'
+                  ? <button className="btn-danger" disabled={busy === d.deviceId} onClick={() => setDisconnectTarget(d)}>切断</button>
+                  : d.state === 'error'
+                    ? <button disabled={busy === d.deviceId} onClick={() => void operate(d, 'reconnect')}>今すぐ再接続</button>
+                    : <button disabled={busy === d.deviceId} onClick={() => void operate(d, 'connect')}>接続</button>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {disconnectTarget && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="デバイス切断の確認"
+          onClick={(e) => { if (e.target === e.currentTarget) { setDisconnectTarget(undefined); } }}>
+          <div className="modal">
+            <div className="modal-head">⚠ デバイス切断の確認</div>
+            <div className="modal-body">
+              <p><b>{disconnectTarget.displayName}</b>（<span className="mono">{disconnectTarget.deviceId}</span>）を切断しますか？</p>
+              <p className="badge-bad" style={{ display: 'inline-block', padding: '6px 10px', borderRadius: 6 }}>
+                このデバイスに割当済みのノード <b>{disconnectTarget.nodeCount} 件</b> の読み取りが停止し、品質が <b>Bad</b> になります。
+              </p>
+              <p className="muted">DESIGN.md §10: 画面表示中の古い値を根拠に操作しない</p>
+            </div>
+            <div className="modal-foot">
+              <button onClick={() => setDisconnectTarget(undefined)}>キャンセル</button>
+              <button className="btn-danger" disabled={busy === disconnectTarget.deviceId}
+                onClick={() => { const d = disconnectTarget; setDisconnectTarget(undefined); void operate(d, 'disconnect'); }}>切断する</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
