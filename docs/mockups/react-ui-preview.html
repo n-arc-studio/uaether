@@ -906,7 +906,17 @@ rev 39  11:58:41  system   Startup</span></pre></div>
     <thead><tr><th>日時</th><th>操作</th><th>FROM → TO</th><th>実行者</th><th>結果</th></tr></thead>
     <tbody><tr><td class="num">2026-12-20 03:12</td><td>ロールバック</td><td class="num">v0.0.10 → v0.0.9</td><td>suzuki（承認: tanaka）</td><td><span class="badge ok">成功</span> 18s ・ データ損失なし</td></tr></tbody>
   </table>
-  <div class="note-line">DL → 署名 / ハッシュ検証 → <b>手動承認で適用</b>（自動適用なし、§8.4.9）。保守ウィンドウ外は承認のみで保留。適用は Admin 権限＋4 目承認。</div>
+  <div class="section-head" style="margin-top:24px"><h2>Fleet 接続（§5.6.6 / §5.6.9）</h2></div>
+  <table>
+    <thead><tr><th>項目</th><th>値</th><th>状態</th></tr></thead>
+    <tbody>
+      <tr><td>接続モード</td><td class="num">Pull（既定）— 外向き 1 本のみ。UpdateAgent の HTTP 経路を死活報告・メトリクスに共用</td><td><span class="badge ok">稼働</span></td></tr>
+      <tr><td>FleetManager endpoint</td><td class="num">https://fleet.local:8443 ・ ポーリング 30s</td><td><span class="badge ok">最終報告 +2s</span></td></tr>
+      <tr><td><b>相互認証</b>（FleetManager 証明書のピンning）</td><td class="num">pin: AA..BB（不変・自動更新しない）</td><td><span class="badge ok">一致</span></td></tr>
+      <tr><td>オフライン耐性</td><td class="num">切断中もローカル自律運用（設定・収集・監査継続）、再接続時に差分まとめて報告</td><td><span class="badge ok">正常時</span></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">DL → 署名 / ハッシュ検証 → <b>手動承認で適用</b>（自動適用なし、§8.4.9）。保守ウィンドウ外は承認のみで保留。適用は Admin 権限＋4 目承認。<b>適用直前に自動バックアップ</b>を作成し失敗時の復元点を保証（→§10.4、Fleet 展開時も同一）。ローカルでも Fleet 経由でも同一画面・同一 API（§12.3）。</div>
 </div>
 
 <!-- ================================================================ -->

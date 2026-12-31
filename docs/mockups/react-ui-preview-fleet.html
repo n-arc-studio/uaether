@@ -119,6 +119,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0-6 6c0 4-2 5-2 5h16s-2-1-2-5a6 6 0 0 0-6-6zM10 21h4"/></svg>
       アラーム <span style="font-size:10px;background:var(--bad);color:#fff;border-radius:99px;padding:1px 6px;margin-left:4px">4</span>
     </div>
+    <div class="nav-item" data-page="faudit" onclick="show('faudit', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
+      Fleet 監査
+    </div>
     <div class="nav-label">編集</div>
     <div class="nav-item" data-page="edit" onclick="show('edit', this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
@@ -136,6 +140,7 @@
 <header>
   <h1 id="page-title">Fleet ダッシュボード</h1>
   <span class="scope-badge fleet">🌐 Fleet Manager（全体）</span>
+  <span class="scope-badge" id="ro-badge" style="cursor:pointer" title="§5.6.9 監視のみ運用（更新・設定変更ボタン無効）" onclick="toggleRO()">👁 読取専用: OFF</span>
   <div class="spacer"></div>
   <span style="font-size:12px;color:var(--text-dim)">最終同期 +2s</span>
   <span style="font-size:12px">rev 台帳 <b class="num">7</b></span>
@@ -169,23 +174,23 @@
 <!-- ============ ゲートウェイ一覧 ============ -->
 <div class="page" id="page-gws">
   <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
-    <input class="filter-input" placeholder="検索（ID / ホスト / タグ）">
-    <div class="chips"><span class="chip on">すべて</span><span class="chip">異常のみ</span><span class="chip">タグ: ライン</span><span class="chip">タグ: 倉庫</span></div>
+    <input class="filter-input" placeholder="検索（ID / タグ / グループ）">
+    <div class="chips"><span class="chip on">全グループ</span><span class="chip">第1工場 ▾</span><span class="chip">第2工場 ▾</span><span class="chip">channel: lts</span><span class="chip">異常のみ</span></div>
     <div class="spacer"></div>
     <span style="font-size:11px;color:var(--text-dim)">一括選択 →</span>
     <button class="btn sm" onclick="toast('info','一括 OTA','選択 2 台へ v0.2.0 ロールアウト計画を作成（更新管理へ）')">OTA</button>
     <button class="btn sm" onclick="toast('info','一括 rev 展開','選択 2 台に rev 42 を展開（差分プレビュー → 4 目承認）')">rev 展開</button>
   </div>
   <table>
-    <thead><tr><th><input type="checkbox" style="accent-color:var(--accent)"></th><th>状態</th><th>GW / タグ</th><th>バージョン</th><th>期待</th><th>rev</th><th>設備切断</th><th>最終応答</th><th>時刻ズレ</th><th></th></tr></thead>
+    <thead><tr><th><input type="checkbox" style="accent-color:var(--accent)"></th><th>状態</th><th>GW / グループ・タグ</th><th>接続</th><th>ch</th><th>バージョン</th><th>期待</th><th>rev</th><th>設備切断</th><th>最終応答 / 理由</th><th>時刻ズレ</th><th></th></tr></thead>
     <tbody>
-      <tr><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot ok"></span></td><td class="num">gw-101 ・<span class="badge info">ライン</span></td><td class="num">v0.1.0</td><td class="num">v0.1.0</td><td class="num">42</td><td class="num">0/4</td><td class="num">+2s</td><td class="num">+3ms</td><td><span class="gwlink" onclick="openGw('gw-101')">Web コンソール ↗</span></td></tr>
-      <tr><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot ok"></span></td><td class="num">gw-102 ・<span class="badge info">ライン</span></td><td class="num">v0.1.0</td><td class="num">v0.1.0</td><td class="num">42</td><td class="num">0/3</td><td class="num">+1s</td><td class="num" style="color:var(--warn)">+812ms</td><td><span class="gwlink" onclick="openGw('gw-102')">Web コンソール ↗</span></td></tr>
-      <tr><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot warn"></span></td><td class="num">gw-103 ・<span class="badge info">倉庫</span></td><td class="num" style="color:var(--warn)">v0.0.9</td><td class="num">v0.1.0</td><td class="num" style="color:var(--warn)">41</td><td class="num">1/3</td><td class="num">+18s</td><td class="num">+5ms</td><td><span class="gwlink" onclick="openGw('gw-103')">Web コンソール ↗</span></td></tr>
-      <tr class="row-bad"><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot bad"></span></td><td class="num">gw-107 ・<span class="badge info">ヤード</span></td><td class="num">—</td><td class="num">v0.1.0</td><td class="num">—</td><td class="num">—</td><td class="num">41 分前</td><td class="num">—</td><td><button class="btn sm">最終状態</button></td></tr>
+      <tr><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot ok"></span></td><td class="num">gw-101<sup style="color:var(--text-dim)">第1工場/ライン</sup> <span class="badge info">safety</span></td><td class="num">Pull 30s</td><td class="num">lts</td><td class="num">v0.1.0</td><td class="num">v0.1.0</td><td class="num">42</td><td class="num">0/4</td><td class="num">+2s</td><td class="num">+3ms</td><td><span class="gwlink" onclick="openGw('gw-101')">Web コンソール ↗</span></td></tr>
+      <tr><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot ok"></span></td><td class="num">gw-102<sup style="color:var(--text-dim)">第1工場/ライン</sup> <span class="badge info">no-rw</span></td><td class="num">Pull 30s</td><td class="num">lts</td><td class="num">v0.1.0</td><td class="num">v0.1.0</td><td class="num">42</td><td class="num">0/3</td><td class="num">+1s</td><td class="num" style="color:var(--warn)">+812ms</td><td><span class="gwlink" onclick="openGw('gw-102')">Web コンソール ↗</span></td></tr>
+      <tr><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot warn"></span></td><td class="num">gw-103<sup style="color:var(--text-dim)">第2工場/倉庫</sup></td><td class="num">Hybrid</td><td class="num">stable</td><td class="num" style="color:var(--warn)">v0.0.9</td><td class="num">v0.1.0</td><td class="num" style="color:var(--warn)">41</td><td class="num">1/3</td><td class="num">+18s</td><td class="num">+5ms</td><td><span class="gwlink" onclick="openGw('gw-103')">Web コンソール ↗</span></td></tr>
+      <tr class="row-bad"><td><input type="checkbox" style="accent-color:var(--accent)"></td><td><span class="dot bad"></span></td><td class="num">gw-107<sup style="color:var(--text-dim)">第2工場/ヤード</sup></td><td class="num">Pull 60s LTE</td><td class="num">lts</td><td class="num">—</td><td class="num">v0.1.0</td><td class="num">—</td><td class="num">—</td><td class="num">41 分前<br><span style="font-size:10.5px;color:var(--bad)">DNS ✔ → TCP 到達不可（通信断・StartTime 不変）</span></td><td class="num">—</td><td><button class="btn sm">最終状態</button></td></tr>
     </tbody>
   </table>
-  <div class="note-line">一覧は Fleet の台帳（正本は各 GW）。詳細が必要なら「Web コンソール ↗」でその GW の画面（`react-ui-preview.html?gw=ID`）を別タブで開く。</div>
+  <div class="note-line">台帳項目（§5.6.2）: グループ階層（工場→棟→ライン）= ロールアウト単位 / channel（stable・beta・lts）/ tags（一括操作単位、safety-related は自動更新除外）/ criticality（High は追加承認）/ <b>証明書ピンning</b>（不一致は接続拒否＋高重要度イベント）/ backup schedule。接続は Pull 既定・Hybrid・Push（§5.6.6）。障害は原因を段階別表示（DNS / TCP / TLS / セッション / 認証 —「Offline」だけでは使えない、§5.6.5）。台帳は Git 管理可（IaC、§12.4）。</div>
 </div>
 
 <!-- ============ 設備台帳 ============ -->
@@ -261,7 +266,7 @@
 <!-- ============ 更新管理 ============ -->
 <div class="page" id="page-ota">
   <div class="as-toolbar" style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
-    <button class="btn primary" onclick="toast('info','ロールアウト計画','対象 GW / 段階（カナリア→ライン全展開）/ 保守ウィンドウ / 失敗時の自動ロールバックを作成（§5.6.7）')">＋ ロールアウト計画</button>
+    <button class="btn primary" onclick="toast('info','ロールアウト計画','戦略（Canary 既定 / 段階 / 一括 / 手動）・保守ウィンドウ・バンドル（サーバー+ドライバ+スクリプト+変換定義）・互換マトリクス検証 → 計画生成（§5.6.7）')">＋ ロールアウト計画</button>
     <div class="spacer"></div>
     <span style="font-size:11px;color:var(--text-dim)">Update Server: 社内ミラー（Ed25519 署名マニフェスト、§8.4.9）</span>
   </div>
@@ -269,9 +274,19 @@
     <thead><tr><th>計画</th><th>対象</th><th>段階</th><th>進捗</th><th>失敗</th><th>保守ウィンドウ</th><th>状態</th><th></th></tr></thead>
     <tbody>
       <tr><td class="num">RO-0107 ・ v0.2.0</td><td>12 台（カナリア gw-101 → 全体）</td><td class="num">カナリア ✔ → 12/12</td><td><span class="bar okbar" style="width:140px"><i style="width:100%"></i></span> 12/12 成功</td><td class="num">0</td><td class="num">1/3 02:00〜</td><td><span class="badge ok">完了</span></td><td>—</td></tr>
-      <tr><td class="num">RO-0098 ・ v0.0.10</td><td>12 台</td><td class="num">カナリア ✔ → 11/12</td><td><span class="bar warnbar" style="width:140px"><i style="width:92%"></i></span> 11 成功 / 1 戻し</td><td class="num" style="color:var(--warn)">1（設備非互換 → 自動 RB）</td><td class="num">12/20 02:00〜</td><td><span class="badge warn">部分完了</span></td><td><button class="btn sm">失敗詳細</button></td></tr>
+      <tr><td class="num">RO-0098 ・ v0.0.10</td><td>12 台</td><td class="num">カナリア ✔ → 11/12</td><td><span class="bar warnbar" style="width:140px"><i style="width:92%"></i></span> 11 成功 / 1 戻し</td><td class="num" style="color:var(--warn)">1（設備非互換 → 自動 RB）</td><td class="num">12/20 02:00〜</td><td><span class="badge warn">部分完了（自動停止中）</span></td><td><button class="btn sm">失敗詳細</button> <button class="btn sm" onclick="toast('info','再開','除外後、段階 10%→50%→全台 を再開')">再開</button> <button class="btn sm danger" onclick="toast('bad','破棄','計画を破棄（適用済み台はロールバックしない・監査記録）')">破棄</button></td></tr>
     </tbody>
   </table>
+
+  <div class="section-head" style="margin-top:24px"><h2>ドリフト検知（§5.6.8）</h2><div class="spacer"></div><span style="font-size:11px;color:var(--text-dim)">同一テンプレート適用台の設定ズレを定期検知 → 警告</span></div>
+  <table>
+    <thead><tr><th>テンプレート</th><th>対象台</th><th>ズレ</th><th>検知</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="num">tpl-modbus-共通設備定義</td><td class="num">7 台</td><td><span class="badge warn">gw-104: pollingInterval 1000ms（既定 500ms）</span></td><td class="num">今日 06:00</td><td><span class="gwlink" onclick="toast('info','統一','gw-104 をテンプレート値へ戻す（4 目承認経由）')">テンプレートへ統一</span> / <span class="gwlink" onclick="toast('info','例外登録','意図的なズレとして例外登録（監査記録）')">例外登録</span></td></tr>
+      <tr><td class="num">tpl-audit-監査基準</td><td class="num">12 台</td><td><span class="badge ok">ズレなし</span></td><td class="num">今日 06:00</td><td>—</td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">設定配布に <code>SecretRef</code> の<b>値</b>は含まれない（§9.4・参照のみ）。全ゲートウェイの設定は 1 箇所にエクスポートして Git 管理可（復旧時参照）。</div>
 
   <div class="section-head" style="margin-top:24px"><h2>台別進捗 — RO-0098（抜粋）</h2></div>
   <table>
@@ -281,7 +296,18 @@
       <tr class="row-bad"><td class="num">gw-103</td><td class="num">v0.0.9 → v0.0.10</td><td><span class="badge ok">署名 ✔</span></td><td class="num">02:04:30</td><td><span class="badge bad">設備非互換 → ロールバック</span></td><td><button class="btn sm">ログ</button> <button class="btn sm" onclick="toast('info','再試行','除外リストに入れて他台は継続 / 互換確認後に単独再展開')">除外して継続</button></td></tr>
     </tbody>
   </table>
-  <div class="note-line">Fleet は「誰に・何を・どの順で」だけを持つ（§5.6.1）。適用と検証の主体は各 GW の UpdateAgent（#27）。失敗時の自動ロールバックは台別ポリシー。</div>
+  <div class="section-head" style="margin-top:24px"><h2>自動停止条件（Canary / Staged 既定有効、§5.6.7）</h2></div>
+  <table>
+    <thead><tr><th>条件</th><th>動作</th></tr></thead>
+    <tbody>
+      <tr><td>適用失敗 / self-check 失敗</td><td>その台ロールバック + ロールアウト<b>即時停止</b></td></tr>
+      <tr><td>適用後に Degraded</td><td>停止して承認要求</td></tr>
+      <tr><td>適用後に設備切断数増加</td><td>停止（<b>更新が通信を壊した兆候</b>）</td></tr>
+      <tr><td>StartTime が複数回変化</td><td>起動ループ → 停止</td></tr>
+      <tr><td>失敗率 &gt; 10%</td><td>停止</td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">Fleet は「誰に・何を・どの順で」だけを持つ（§5.6.1）。適用と検証の主体は各 GW の UpdateAgent（#27）。配信: <b>バンドル</b>（サーバー+ドライバ+スクリプト+変換定義を 1 単位・部分適用で不整合を作らない）/ <b>差分更新</b>（bsdiff）/ Resume・Range / <b>社内ミラー</b>（FleetManager がキャッシュ）/ 互換マトリクス検証 / 適用直前<b>自動バックアップ</b>（§10.4）/ 計画の<b>一時停止・再開・破棄</b>。</div>
 </div>
 
 <!-- ============ 設定比較 / 配布 ============ -->
@@ -323,22 +349,54 @@
       <tr><td class="num">11:05:00</td><td class="num">gw-103</td><td><span class="badge info">既知問題</span></td><td>倉庫 NW 断（毎正時 60s）</td><td>抑制中 ・ 期限 <b class="num">2027-01-31</b></td><td>—</td></tr>
     </tbody>
   </table>
-  <div class="note-line">未確認イベントの一覧・既知問題の登録・抑制管理（<b>抑制は期限必須</b>、§5.6.11）。アラームの正本は各 GW（#85 / #21）で、Fleet は未確認のみ集約。</div>
+    <div class="section-head" style="margin-top:24px"><h2>通知設定（§5.6.5）</h2></div>
+  <table>
+    <thead><tr><th>経路</th><th>宛先</th><th>criticality=High</th><th>Low</th><th>状態</th></tr></thead>
+    <tbody>
+      <tr><td>メール</td><td class="num">seika-ops@…</td><td><span class="badge bad">即時</span></td><td><span class="badge info">1 時間まとめ</span></td><td><span class="badge ok">有効</span></td></tr>
+      <tr><td>Webhook（Teams / Slack）</td><td class="num">SecretRef</td><td><span class="badge bad">即時</span></td><td>まとめ</td><td><span class="badge ok">有効</span></td></tr>
+      <tr><td>Webhook（LINE）</td><td class="num">SecretRef</td><td><span class="badge bad">即時</span></td><td>通知しない</td><td><span class="badge warn">テスト送信待ち</span></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">未確認イベントの一覧・既知問題の登録・抑制管理（<b>抑制は理由入力＋期限必須</b>、無期限抑制禁止、§5.6.5/5.6.11）。保守ウィンドウ・計画停止は自動抑制。アラームの正本は各 GW（#85 / #21）で、Fleet は未確認のみ集約。</div>
+</div>
+
+<!-- ============ Fleet 監査（§5.6.9） ============ -->
+<div class="page" id="page-faudit">
+  <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+    <input class="filter-input" placeholder="ユーザー / GW / 操作">
+    <div class="chips"><span class="chip on">全操作</span><span class="chip">更新指示</span><span class="chip">設定配布</span><span class="chip">抑制</span><span class="chip">登録/削除</span></div>
+    <div class="spacer"></div>
+    <button class="btn sm" onclick="toast('info','CSV','Fleet 監査をエクスポート（各 GW の監査とは別ストア・§9.3 準拠）')">CSV</button>
+  </div>
+  <table>
+    <thead><tr><th>日時</th><th>ユーザー</th><th>操作</th><th>対象 GW</th><th>内容</th><th>4 目承認</th></tr></thead>
+    <tbody>
+      <tr><td class="num">12/31 10:02</td><td class="num">satou<br><span style="font-size:10px">FleetAdmin（第1工場のみ委譲）</span></td><td>rev 配布</td><td class="num">第1工場/ライン 4 台</td><td>rev 41 → 42（段階 10%→50%→全台）</td><td><span class="badge ok">承認: tanaka</span></td></tr>
+      <tr><td class="num">12/31 09:14</td><td class="num">tanaka<br><span style="font-size:10px">FleetAdmin</span></td><td>OTA 計画</td><td class="num">全 12 台</td><td>v0.2.0 一括 — criticality=High 11 台を含むため追加承認必須</td><td><span class="badge ok">提案: suzuki / 承認: tanaka</span></td></tr>
+      <tr><td class="num">12/30 17:40</td><td class="num">satou</td><td>アラーム抑制</td><td class="num">gw-103</td><td>既知問題「倉庫 NW 断」— 理由 ✔ 期限 2027-01-31 ✔</td><td>—</td></tr>
+      <tr><td class="num">12/30 11:00</td><td class="num">system</td><td>接続拒否</td><td class="num">gw-119</td><td>証明書ピン不一致（thumbprint 相違）→ 接続拒否 + 高重要度イベント（MITM 対策）</td><td>—</td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">全 Fleet 操作（登録・削除・更新指示・設定配布・抑制）を「<b>どのゲートウェイに何をしたか</b>」で追跡（§5.6.9）。FleetAdmin は Admin とは別権限・グループ単位で委譲可。読取専用モード（ヘッダー 👁）では全変更操作が無効化される。</div>
 </div>
 
 <!-- ============ アドレス空間編集 ============ -->
 <div class="page" id="page-edit">
   <div class="cards" style="grid-template-columns:1fr 1fr 1fr">
-    <div class="card"><div class="label">対象ゲートウェイ（ヘッダ常時表示）</div><div class="value" style="font-size:20px">gw-103 ・ 倉庫</div><div class="sub">rev 41 → 編集中（チェックアウト）</div></div>
+    <div class="card"><div class="label">対象ゲートウェイ（ヘッダ常時表示）</div><div class="value" style="font-size:20px">gw-103 ・ 第2工場/倉庫</div><div class="sub">セッション <b style="color:#a99df5">Draft</b>（rev 41 ベース）→ Validated → PendingApproval → Applied</div></div>
     <div class="card"><div class="label">編集入口の原則</div><div class="value" style="font-size:20px">ここが唯一の編集口</div><div class="sub">§5.1 / §5.2 の編集コンポーネントをそのまま使用</div></div>
-    <div class="card warn"><div class="label">競合管理</div><div class="value" style="font-size:20px">チェックアウト</div><div class="sub">同一 GW の同時編集はロック、楽観検証で最終ガード</div></div>
+    <div class="card warn"><div class="label">競合管理（ゲートウェイ間はロックしない）</div><div class="value" style="font-size:20px">楽観ロック</div><div class="sub">同一ノード後着 = Conflict → マージ UI（3 列）</div></div>
   </div>
   <div class="as-toolbar" style="display:flex;gap:10px;margin-bottom:16px">
-    <button class="btn primary" onclick="toast('info','チェックアウト','gw-103 の rev 41 を編集用に取得（競合ロック・監査記録）')">チェックアウト</button>
-    <select class="filter-input"><option>テンプレートから作成: 第1ライン構造を参照</option></select>
+    <button class="btn primary" onclick="toast('info','Draft','作業コピー開始（GW 非接続でも可 — オフライン編集。適用のみ再接続後）')">Draft 開始</button>
+    <select class="filter-input"><option>テンプレート: tpl-line-std（第1工場構造）</option><option>tpl-modbus-共通設備定義</option></select>
+    <button class="btn" onclick="toast('info','部分適用','構造だけコピー（DeviceId / Address / NodeId は除外し適用先で入力）→ 構造化 diff 提示してから適用（§5.6.3）')">部分適用</button>
+    <button class="btn" onclick="toast('info','テンプレート保存','この部分木を fleet/templates/*.xml に保存（監査記録）')">テンプレート保存</button>
+    <button class="btn" onclick="toast('info','一括変換定義','同一機種の変換定義を 1 箇所で編集 → N ゲートウェイへ配布（§5.6.8）')">一括変換定義</button>
     <div class="spacer"></div>
-    <button class="btn" onclick="toast('info','検証','チェックイン前に GW 側検証（UA0012 等）をプレビュー')">検証</button>
-    <button class="btn primary" onclick="toast('info','チェックイン → 展開','gw-103 に rev 42 を展開（4 目承認 + 楽観ロック検証、§5.6.3）')">チェックイン / 展開</button>
+    <button class="btn" onclick="toast('ok','検証','FleetManager 内蔵 XSD + セマンティック検証（§4.6.1）— サーバーを汚さずエラー提示。変換ライブプレビューは対象 GW の現在の生値をストリーム取得（§4.6.7）')">検証</button>
+    <button class="btn primary" onclick="toast('info','適用','expected_revision=41 で ApplyEdit（High は PendingApproval→4 目承認）。楽観ロック失敗なら Aborted + 差分提示 → Conflict マージ UI。書込み先 GW の RBAC でも再判定（二重検証）')">適用</button>
   </div>
   <div class="bottom-tabs" style="margin-top:0">
     <div class="tab-bar"><div class="tab on">XML（糖衣）</div><div class="tab">差分</div></div>
@@ -349,7 +407,16 @@
 <span class="xml-src"><span class="ln">4</span><span class="tag">&lt;/Device&gt;</span></span>
     </div>
   </div>
-  <div class="note-line">編集の正本は各 GW（§2.1）だが、<b>編集の入口は Fleet に集約</b>（§5.6.3）。チェックアウト → 編集 → 検証 → チェックイン（4 目承認）→ 展開。GW の Web コンソールでは Read-only になる。</div>
+  <div class="bottom-tabs" style="margin-top:16px">
+    <div class="tab-bar"><div class="tab on">Conflict マージ UI（3 列、§5.6.3）</div></div>
+    <div class="tab-body" style="max-height:180px">
+      <table>
+        <thead><tr><th>あなたの変更</th><th>相手の変更（suzuki）</th><th>結果</th></tr></thead>
+        <tbody><tr><td class="num">pollingInterval: 500 → 250ms</td><td class="num">pollingInterval: 500 → 1000ms</td><td><button class="btn sm">自分</button> <button class="btn sm">相手</button> <button class="btn sm primary">手動統合</button></td></tr></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="note-line">編集の正本は各 GW（§2.1）だが<b>入口は Fleet に一本化</b>（誤 GW 適用事故の防止）。Draft → Validated → PendingApproval（High / 変換削除など）→ Applied / Conflict。<b>オフライン編集可</b>（Offline でも Draft 作成・永続化、適用のみ再接続後）。Undo/Redo はセッション内、適用済みは「逆操作を新規適用」。Undo 適用済みは上書きしない。</div>
 </div>
 
 </main>
@@ -357,7 +424,7 @@
 <div class="toasts" id="toasts"></div>
 
 <script>
-  const titles = { overview: 'Fleet ダッシュボード', gws: 'ゲートウェイ一覧', devices: '設備台帳（§5.6.4）', map: '工場マップ', topology: '接続図（Fleet ↔ GW）', ota: '更新管理（§5.6.7）', diff: '設定比較 / 横断配布（§5.6.8）', alarms: 'アラーム', edit: 'アドレス空間編集（§5.6.3）' };
+  const titles = { overview: 'Fleet ダッシュボード', gws: 'ゲートウェイ一覧', devices: '設備台帳（§5.6.4）', map: '工場マップ', topology: '接続図（Fleet ↔ GW）', ota: '更新管理（§5.6.7）', diff: '設定比較 / 横断配布（§5.6.8）', alarms: 'アラーム', faudit: 'Fleet 監査（§5.6.9）', edit: 'アドレス空間編集（§5.6.3）' };
   function show(page, el) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.getElementById('page-' + page).classList.add('active');
@@ -365,6 +432,14 @@
     if (el) el.classList.add('active');
     document.getElementById('page-title').textContent = titles[page];
     try { history.replaceState(null, '', '/' + (page === 'overview' ? '' : page)); } catch (e) {}
+  }
+  let ro = false;
+  function toggleRO() {
+    ro = !ro;
+    document.getElementById('ro-badge').textContent = '👁 読取専用: ' + (ro ? 'ON' : 'OFF');
+    document.getElementById('ro-badge').style.borderColor = ro ? 'var(--warn)' : '';
+    document.querySelectorAll('button').forEach(b => { if (b.closest('header')) return; b.disabled = ro && b.classList.contains('primary'); });
+    toast('info', ro ? '読取専用モード' : '通常モード', ro ? '更新・設定変更ボタンを無効化（監視のみ・§5.6.9）。保守前の状況確認用' : '全操作を再有効化');
   }
   function openGw(id) { window.open('react-ui-preview.html?gw=' + id, '_blank'); }
   function toast(kind, title, msg) {
