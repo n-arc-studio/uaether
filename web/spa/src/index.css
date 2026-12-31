@@ -226,4 +226,10 @@ pre.diff {
 .pv-value { font-family: Consolas, monospace; font-size: 26px; font-weight: 600; }
 .pv-unit { color: var(--muted); }
 
+/* ドライバ割当グループ（→ Issue #65 / A15、モックアップの .group-box 相当） */
+.group-box { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.group-box h4 { margin: 0; font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 10px; }
+.group-note { font-size: 11px; color: var(--muted); }
+.btn-danger { color: var(--bad); border-color: rgba(231, 76, 60, 0.5); }
+
 .panel-foot { display: flex; gap: 10px; align-items: center; margin-top: auto; flex-wrap: wrap; }

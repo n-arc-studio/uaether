@@ -96,6 +96,18 @@ public static class RestApi
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status409Conflict);
 
+        api.MapGet("/nodes/{nodeId}/driver-mapping", GetDriverMapping)
+            .WithName("GetDriverMapping")
+            .WithSummary("ノードのドライバ割当を返す（未割当は deviceId=null、→ Issue #65 / A15）")
+            .Produces<ApiContracts.DriverMappingDto>();
+
+        api.MapPut("/nodes/{nodeId}/driver-mapping", SetDriverMappingAsync)
+            .WithName("SetDriverMapping")
+            .WithSummary("ドライバ割当を割当 / 更新 / 解除する（deviceId 空 = 解除・rev +1・Undo 可、→ Issue #65 / A15）")
+            .Produces<ApiContracts.EditResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status409Conflict);
+
         api.MapPost("/undo", UndoAsync)
             .WithName("UndoEdit")
             .WithSummary("直前の編集を取り消す（→ Issue #6）")
@@ -343,6 +355,78 @@ public static class RestApi
 
         var result = await backend.ApplyEditAsync(
             new EditRequest(EditOperationKind.ModifyAttributes, body.ExpectedRevision, nodeId, Attributes: attributes),
+            cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
+
+        return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.EditResponse(
+            result.Revision, backend.CanUndo, backend.CanRedo, diagnostics)));
+    }
+
+    /// <summary>ノードのドライバ割当を返す（→ Issue #65 / A15）。</summary>
+    private static IResult GetDriverMapping(UaetherBackend backend, string nodeId)
+    {
+        var entry = backend.GetLiveNodes().FirstOrDefault(n =>
+            string.Equals(n.Entry.NodeId.ToString(), nodeId, StringComparison.Ordinal))?.Entry;
+        if (entry is null)
+        {
+            return ApiError.ToProblem("NODE_NOT_FOUND", $"NodeId {nodeId} のノードが見つかりません。");
+        }
+
+        var mapping = entry.DriverMapping;
+        return Results.Ok(new ApiContracts.DriverMappingDto(
+            nodeId,
+            mapping?.DeviceId,
+            mapping?.RegisterType,
+            mapping?.Address,
+            mapping?.DataType,
+            mapping is null ? "1" : mapping.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            mapping is null ? "0" : mapping.Offset.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            mapping?.Unit,
+            mapping?.WriteTarget,
+            mapping?.WriteValue,
+            entry.EURange is null ? null : entry.EURange.Low.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            entry.EURange is null ? null : entry.EURange.High.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>ドライバ割当を割当 / 更新 / 解除する（deviceId 空 = 解除、→ Issue #65 / A15）。</summary>
+    private static async Task<IResult> SetDriverMappingAsync(
+        UaetherBackend backend,
+        string nodeId,
+        ApiContracts.SetDriverMappingRequest body,
+        System.Security.Claims.ClaimsPrincipal user,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId))
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", "nodeId は必須です。");
+        }
+
+        if (!string.IsNullOrWhiteSpace(body.Scale) && !double.TryParse(body.Scale, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", "Scale は数値で指定してください。");
+        }
+
+        if (!string.IsNullOrWhiteSpace(body.Offset) && !double.TryParse(body.Offset, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))
+        {
+            return ApiError.ToProblem("VALIDATION_ERROR", "Offset は数値で指定してください。");
+        }
+
+        var attributes = new Dictionary<string, string?>
+        {
+            ["DeviceId"] = body.DeviceId,
+            ["RegisterType"] = body.RegisterType,
+            ["Address"] = body.Address,
+            ["DataType"] = body.SrcType,
+            ["Scale"] = body.Scale,
+            ["Offset"] = body.Offset,
+            ["Unit"] = body.Unit,
+            ["WriteTarget"] = body.WriteTarget,
+            ["WriteValue"] = body.WriteValue,
+            ["RangeLow"] = body.RangeLow,
+            ["RangeHigh"] = body.RangeHigh,
+        };
+
+        var result = await backend.ApplyEditAsync(
+            new EditRequest(EditOperationKind.SetDriverMapping, body.ExpectedRevision, nodeId, Attributes: attributes),
             cancellationToken, AuditActorFor(user)).ConfigureAwait(false);
 
         return ApiError.FromEditLike(result, diagnostics => Results.Ok(new ApiContracts.EditResponse(

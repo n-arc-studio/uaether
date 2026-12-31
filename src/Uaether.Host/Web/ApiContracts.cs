@@ -198,6 +198,60 @@ public static class ApiContracts
         string? AccessLevel,
         int? ValueRank);
 
+    /// <summary>ノードのドライバ割当（→ Issue #65 / UIUX.md §7 A15。未割当は DeviceId=null）。</summary>
+    /// <param name="NodeId">対象ノード ID。</param>
+    /// <param name="DeviceId">割当デバイス ID（未割当は null）。</param>
+    /// <param name="RegisterType">レジスタ種別（Modbus: Holding / Coil / Input）。</param>
+    /// <param name="Address">アドレス。</param>
+    /// <param name="SrcType">設備側のデータ型（DriverMapping の DataType 属性）。</param>
+    /// <param name="Scale">スケール（未設定は "1"）。</param>
+    /// <param name="Offset">オフセット（未設定は "0"）。</param>
+    /// <param name="Unit">単位。</param>
+    /// <param name="WriteTarget">Method の書き込み先。</param>
+    /// <param name="WriteValue">Method の書き込み値。</param>
+    /// <param name="RangeLow">レンジ下限（EURange、未設定は null）。</param>
+    /// <param name="RangeHigh">レンジ上限（EURange、未設定は null）。</param>
+    public sealed record DriverMappingDto(
+        string NodeId,
+        string? DeviceId,
+        string? RegisterType,
+        string? Address,
+        string? SrcType,
+        string Scale,
+        string Offset,
+        string? Unit,
+        string? WriteTarget,
+        string? WriteValue,
+        string? RangeLow,
+        string? RangeHigh);
+
+    /// <summary>ドライバ割当の割当 / 更新 / 解除リクエスト（→ Issue #65 / A15。DeviceId が空なら解除）。</summary>
+    /// <param name="ExpectedRevision">期待リビジョン（不一致は REVISION_CONFLICT）。</param>
+    /// <param name="DeviceId">割当先デバイス ID（空 = 割当解除）。</param>
+    /// <param name="RegisterType">レジスタ種別。</param>
+    /// <param name="Address">アドレス（Method ではラベル切替で WriteTarget に使う）。</param>
+    /// <param name="SrcType">設備側のデータ型。</param>
+    /// <param name="Scale">スケール（空 = 1 に戻す）。</param>
+    /// <param name="Offset">オフセット（空 = 0 に戻す）。</param>
+    /// <param name="Unit">単位。</param>
+    /// <param name="WriteTarget">Method の書き込み先。</param>
+    /// <param name="WriteValue">Method の書き込み値。</param>
+    /// <param name="RangeLow">レンジ下限（空 = EURange 削除）。</param>
+    /// <param name="RangeHigh">レンジ上限（空 = EURange 削除）。</param>
+    public sealed record SetDriverMappingRequest(
+        int ExpectedRevision,
+        string? DeviceId,
+        string? RegisterType,
+        string? Address,
+        string? SrcType,
+        string? Scale,
+        string? Offset,
+        string? Unit,
+        string? WriteTarget,
+        string? WriteValue,
+        string? RangeLow,
+        string? RangeHigh);
+
     /// <summary>書き込みリクエスト。</summary>
     /// <param name="NodeId">対象ノード ID。</param>
     /// <param name="Value">書込む値（JSON。スキーマ・レンジ検証は Issue #59 で UI 側と共通化する）。</param>

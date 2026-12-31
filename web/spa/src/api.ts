@@ -126,6 +126,38 @@ export interface NodeAttributesBody {
   valueRank?: number | null;
 }
 
+/** ノードのドライバ割当（未割当は deviceId=null、→ Issue #65 / A15）。 */
+export interface DriverMappingDto {
+  nodeId: string;
+  deviceId: string | null;
+  registerType: string | null;
+  address: string | null;
+  srcType: string | null;
+  scale: string;
+  offset: string;
+  unit: string | null;
+  writeTarget: string | null;
+  writeValue: string | null;
+  rangeLow: string | null;
+  rangeHigh: string | null;
+}
+
+/** ドライバ割当の割当 / 更新 / 解除ボディ（deviceId 空 = 解除、→ Issue #65 / A15）。 */
+export interface SetDriverMappingBody {
+  expectedRevision: number;
+  deviceId?: string | null;
+  registerType?: string | null;
+  address?: string | null;
+  srcType?: string | null;
+  scale?: string | null;
+  offset?: string | null;
+  unit?: string | null;
+  writeTarget?: string | null;
+  writeValue?: string | null;
+  rangeLow?: string | null;
+  rangeHigh?: string | null;
+}
+
 export const api = {
   diagnostics: () => request<DiagnosticsDto>('/diagnostics'),
   devices: () => request<DeviceDto[]>('/devices'),
@@ -145,6 +177,12 @@ export const api = {
   /** ノード属性の部分更新（DriverMapping など子要素は保持・楽観的ロック、→ Issue #64 / A1）。 */
   updateNodeAttributes: (nodeId: string, body: NodeAttributesBody) =>
     request<EditResponseDto>(`/nodes/${encodeURIComponent(nodeId)}/attributes`, { method: 'PATCH', body: JSON.stringify(body) }),
+  /** ノードのドライバ割当を取得（未割当は deviceId=null、→ Issue #65 / A15）。 */
+  driverMapping: (nodeId: string) =>
+    request<DriverMappingDto>(`/nodes/${encodeURIComponent(nodeId)}/driver-mapping`),
+  /** ドライバ割当を割当 / 更新 / 解除（deviceId 空 = 解除・rev +1・Undo 可、→ Issue #65 / A15）。 */
+  setDriverMapping: (nodeId: string, body: SetDriverMappingBody) =>
+    request<EditResponseDto>(`/nodes/${encodeURIComponent(nodeId)}/driver-mapping`, { method: 'PUT', body: JSON.stringify(body) }),
   /** 糖衣 XML をアドレス空間へ適用（rev +1・Undo 可）。 */
   importXml: (content: string) =>
     request<ImportResultDto>('/import-xml', { method: 'POST', body: JSON.stringify({ content, dryRun: false }) }),
