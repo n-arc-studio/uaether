@@ -5,5 +5,7 @@
     <RootNamespace>UaetherGodot</RootNamespace>
     <Nullable>enable</Nullable>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- UI ビルダー代码では CA1822/CA1859 等のスタイル診断が誤検知でビルドを止めるため無効化 -->
+    <NoWarn>$(NoWarn);CA1822;CA1859</NoWarn>
   </PropertyGroup>
 </Project>
