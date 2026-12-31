@@ -194,7 +194,7 @@
 
 - **ゲートウェイ単位**（Web 管理コンソール・§12.3）: `docs/mockups/react-ui-preview.html` — 16 ページ。素で開くと「🖥 現地」バッジ、Fleet 側から `?gw=gw-NNN#ページ` で直接開ける（「🌐 Fleet 経由」バッジ＋戻るリンク）
 - **Fleet Manager**（統合管理・§5.6.11）: `docs/mockups/react-ui-preview-fleet.html` — 9 ページ（Fleet ダッシュボード / ゲートウェイ一覧 / 設備台帳 / 工場マップ / 接続図 / 更新管理 / 設定比較・配布 / アラーム / アドレス空間編集）。一覧の「Web コンソール ↗」から GW コンソールへディープリンク
-- **Godot クライアント**（§5.1 レイアウト準拠）: `docs/mockups/godot-ui-preview.html` — デスクトップ 1 画面（ツールバー Undo/Redo / ツリー＋品質 dot / 詳細・ドライバ割当・glTF 表示・ライブプレビュー / 3D ビューポート（ISceneHost 共通）/ 下部ドック XML・差分・エラー（§5.3.1）・監査）。右クリックメニュー・単独 GW ↔ Fleet 経由セッションのモード切替あり
+- **Godot クライアント**（§5.1 レイアウト準拠）: `docs/mockups/godot-ui-preview.html` — デスクトップ 1 画面（ツールバー Undo/Redo / ツリー＋品質 dot / 詳細・ドライバ割当・glTF 表示・ライブプレビュー / 3D ビューポート（ISceneHost 共通）/ 下部ドック XML・差分・エラー（§5.3.1）・監査）。右クリックメニューあり。**起動モードゲート**: 既定＝監視/ツイン（編集コンポーネント＝詳細パネル・XML・差分は非表示）、「編集（Fleet 経由・完全状態機）」または「単独 GW 編集（§5.2 の例外経路・警告バナー）」でのみ編集口を表示
 
 `docs/mockups/react-ui-preview.html` で視覚確認済みの項目:
 

@@ -13,6 +13,12 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: "Noto Sans CJK JP", "Segoe UI", system-ui, sans-serif; background: #000; color: var(--text); font-size: 13px;
     display: grid; place-items: center; height: 100vh; }
+  /* モードゲート: 既定は監視のみ — 編集コンポーネントは編集セッション開始時のみ現れる（§5.2 / §5.6.3） */
+  body[data-mode="view"] .win { grid-template-rows: 34px 40px 26px 1fr 170px 24px; }
+  body[data-mode="view"] .detail { display: none; }
+  body[data-mode="view"] .workspace { grid-template-columns: 300px 1fr; }
+  body[data-mode="view"] .tbtn.edit-only, body[data-mode="view"] #d-src { opacity: .35; pointer-events: none; }
+  body[data-mode="fb"] #mban { background: rgba(232,185,62,.12); color: var(--warn); }
   /* Godot ウィンドウ枠 */
   .win { width: 1240px; height: 860px; background: var(--bg); border: 1px solid #444; border-radius: 10px; overflow: hidden;
     display: grid; grid-template-rows: 34px 40px 1fr 170px 24px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
@@ -85,20 +91,25 @@
   </div>
 
   <div class="toolbar">
-    <button class="tbtn" onclick="toast('info','インポート','nodes.xml / CSV / XLSX → バックエンド検証 → 双向同期（§5.2）')">インポート</button>
+    <button class="tbtn edit-only" onclick="toast('info','インポート','nodes.xml / CSV / XLSX → バックエンド検証 → 双向同期（§5.2）')">インポート</button>
     <button class="tbtn" onclick="toast('info','エクスポート','現在のアドレス空間を XML でエクスポート')">エクスポート</button>
     <button class="tbtn" onclick="dtab(null,'err')">検証</button>
-    <button class="tbtn primary" onclick="toast('ok','適用','ApplyEdit（expected_revision=42）→ 楽観検証 → Applied。監査記録済み')">適用</button>
-    <button class="tbtn" onclick="toast('info','Undo','BrowseName 変更 を戻した（Ctrl+Z）')">↩ Undo</button>
-    <button class="tbtn" onclick="toast('info','Redo','Ctrl+Y')">↪ Redo</button>
+    <button class="tbtn primary edit-only" onclick="toast('ok','適用','ApplyEdit（expected_revision=42）→ 楽観検証 → Applied。監査記録済み')">適用</button>
+    <button class="tbtn edit-only" onclick="toast('info','Undo','BrowseName 変更 を戻した（Ctrl+Z）')">↩ Undo</button>
+    <button class="tbtn edit-only" onclick="toast('info','Redo','Ctrl+Y')">↪ Redo</button>
     <input class="inp" style="width:180px;margin-left:8px" placeholder="ノード検索 🔍">
     <div class="conn">
       <span class="dot ok"></span> opc.tcp://192.168.1.20:4840 ・ gRPC ・ Basic256Sha256
       <span style="color:var(--accent)">rev 42</span>
       <span style="margin:0 6px">|</span>
-      <button class="tbtn" style="padding:4px 10px" onclick="switchCtx()" id="ctx-mode">モード: 単独 GW 接続</button>
+      <span style="font-size:10.5px">起動モード:</span>
+      <button class="tbtn" id="m-view" onclick="setMode('view')">👁 監視 / ツイン</button>
+      <button class="tbtn" id="m-fleet" onclick="setMode('fleet')">✎ 編集（Fleet 経由・既定）</button>
+      <button class="tbtn" id="m-fb" onclick="setMode('fb')">⚠ 単独 GW 編集（例外）</button>
     </div>
   </div>
+
+  <div class="modebanner" id="mban" style="padding:6px 14px;font-size:11.5px;border-bottom:1px solid var(--border)"></div>
 
   <div class="workspace" style="position:relative">
     <!-- ツリー -->
@@ -213,8 +224,8 @@
   <!-- 下部ドック -->
   <div class="dock">
     <div class="dock-tabs">
-      <div class="dtab on" data-p="src" onclick="dtab(this,'src')">XML ソース</div>
-      <div class="dtab" data-p="diff" onclick="dtab(this,'diff')">差分</div>
+      <div class="dtab on edit-only" data-p="src" onclick="dtab(this,'src')">XML ソース</div>
+      <div class="dtab edit-only" data-p="diff" onclick="dtab(this,'diff')">差分</div>
       <div class="dtab" data-p="err" onclick="dtab(this,'err')">エラー / 警告（2）</div>
       <div class="dtab" data-p="audit" onclick="dtab(this,'audit')">監査ログ</div>
       <div style="margin-left:auto;font-size:10.5px;color:var(--dim)">XML 直接編集 → バックエンド検証 → ツリーと双向同期</div>
@@ -271,13 +282,24 @@
     document.querySelectorAll('.dtab').forEach(t => t.classList.remove('on'));
     (el || document.querySelector('.dtab[data-p=' + p + ']')).classList.add('on');
   }
-  let gw = true;
-  function switchCtx() {
-    gw = !gw;
-    document.getElementById('ctx-mode').textContent = gw ? 'モード: 単独 GW 接続' : 'モード: Fleet 経由（編集セッション共有）';
-    document.getElementById('ctx-label').textContent = gw
-      ? '編集口: 単独 GW 接続モード（セッション・競合管理は簡略版。本来の編集入口は Fleet 側一本化・§5.6.3）'
-      : '編集口: Fleet 経由セッション（Draft/Conflict の完全状態機・§5.6.3）。同一編集コンポーネントを再利用';
+  const MODES = {
+    view: { ban: '👁 監視 / デジタルツインモード — 編集コンポーネント（詳細パネル・XML・差分）は非表示。値連動と 3D 表示のみ。編集は Fleet Manager から起動（§5.6.3）',
+            label: '編集口: なし（監視のみ。既定の起動形態）' },
+    fleet: { ban: '✎ 編集セッション（Fleet 経由）— Draft → Validated → PendingApproval → Applied / Conflict の完全状態機。Fleet Manager（Godot・§5.6.12）の編集ビューと同一コンポーネント',
+             label: '編集口: Fleet 経由セッション（§5.6.3・完全状態機）' },
+    fb:    { ban: '⚠ 単独 GW 編集（例外経路）— Fleet に接続できない環境のみ。セッション・競合管理は簡略版（§5.2）。監査には "standalone-edit" で記録',
+             label: '編集口: 単独 GW（例外 — セッション・競合管理簡略）' }
+  };
+  var XMLSRC = null;
+  function setMode(m) {
+    document.body.dataset.mode = m;
+    const b = document.getElementById('mban');
+    b.textContent = MODES[m].ban;
+    b.style.background = m === 'fb' ? 'rgba(232,185,62,.12)' : (m === 'fleet' ? 'rgba(76,195,138,.10)' : 'transparent');
+    b.style.color = m === 'fb' ? 'var(--warn)' : (m === 'fleet' ? 'var(--accent)' : 'var(--dim)');
+    document.getElementById('ctx-label').textContent = MODES[m].label;
+    ['view','fleet','fb'].forEach(k => { const el = document.getElementById('m-' + k); el.style.borderColor = (k === m) ? 'var(--accent)' : ''; });
+    document.getElementById('d-src').innerHTML = (m === 'view' ? '' : XMLSRC) + (m === 'view' ? '<span class="cmt">// XML ビューは編集セッションでのみ表示（本モードは非編集）</span>' : '');
   }
   function toast(kind, title, msg) {
     const t = document.createElement('div');
@@ -286,6 +308,8 @@
     document.getElementById('toasts').appendChild(t);
     setTimeout(() => t.remove(), 4200);
   }
+  XMLSRC = document.getElementById('d-src').innerHTML;
+  setMode('view');
 </script>
 </body>
 </html>
