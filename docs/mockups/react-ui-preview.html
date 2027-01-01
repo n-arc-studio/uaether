@@ -254,6 +254,27 @@
   @keyframes slidein { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
 
   .hint { font-size: 11px; color: var(--text-dim); margin: 20px 0 0; text-align: center; }
+
+  /* ===== 運用層 追加スタイル（fleet/ops/security） ===== */
+  .nav-label { font-size: 10px; color: var(--text-dim); letter-spacing: 1.2px; margin: 16px 0 4px; padding: 0 8px; }
+  .bar { height: 8px; background: var(--bg-panel-2); border-radius: 99px; overflow: hidden; border: 1px solid var(--border); min-width: 90px; display: inline-block; vertical-align: middle; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+  .bar.warnbar > i { background: var(--warn); } .bar.badbar > i { background: var(--bad); } .bar.okbar > i { background: var(--ok); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px; }
+  .log-view { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; font-family: var(--mono); font-size: 12px; line-height: 1.7; max-height: 340px; overflow-y: auto; }
+  .log-view .t-info { color: var(--text); } .log-view .t-warn { color: var(--warn); } .log-view .t-err { color: #f58a8a; } .log-view .t-ts { color: var(--text-dim); }
+  .usermenu { position: relative; }
+  .user-chip { display: flex; align-items: center; gap: 8px; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 99px; padding: 4px 12px 4px 4px; cursor: pointer; color: var(--text); font-size: 12.5px; }
+  .user-chip .avatar { width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), #7c5cf7); display: grid; place-items: center; font-size: 11px; color: #fff; font-weight: 600; }
+  .dropdown { position: absolute; right: 0; top: 44px; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; min-width: 210px; box-shadow: 0 12px 32px rgba(0,0,0,.45); display: none; padding: 6px; z-index: 70; }
+  .dropdown.open { display: block; }
+  .dropdown .d-item { padding: 9px 12px; border-radius: 6px; font-size: 12.5px; cursor: pointer; color: var(--text); }
+  .dropdown .d-item:hover { background: var(--bg-hover); }
+  .dropdown hr { border: none; border-top: 1px solid var(--border); margin: 6px 0; }
+  .login-box { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px; width: 380px; max-width: 92vw; padding: 30px 32px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .login-box .field { margin-bottom: 14px; }
+  .login-box .field input { width: 100%; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 9px 12px; font-size: 13px; outline: none; }
+  .note-line { font-size: 11px; color: var(--text-dim); margin-top: 14px; line-height: 1.7; }
 </style>
 </head>
 <body>
@@ -277,18 +298,82 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v6M6 15v-6h12v6M6 15v3M12 15v6M18 15v3"/><circle cx="6" cy="18" r="1.5"/><circle cx="12" cy="21" r="1.5"/><circle cx="18" cy="18" r="1.5"/></svg>
       アドレス空間
     </div>
+    <div class="nav-label">運用・診断</div>
+    <div class="nav-item" data-page="diagnostics" onclick="show('diagnostics', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+      診断
+    </div>
+    <div class="nav-item" data-page="events" onclick="show('events', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+      イベント履歴
+    </div>
+    <div class="nav-item" data-page="trends" onclick="show('trends', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19l5-6 4 3 6-9"/><path d="M4 4v16h16"/></svg>
+      トレンド
+    </div>
+    <div class="nav-item" data-page="logs" onclick="show('logs', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+      サーバーログ
+    </div>
+    <div class="nav-item" data-page="trace" onclick="show('trace', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h16" stroke-dasharray="3 3"/><circle cx="9" cy="12" r="3"/></svg>
+      トレースダンプ
+    </div>
+    <div class="nav-label">保守</div>
+    <div class="nav-item" data-page="ota" onclick="show('ota', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+      更新（OTA）
+    </div>
+    <div class="nav-item" data-page="backup" onclick="show('backup', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>
+      バックアップ
+    </div>
+    <div class="nav-label">連携</div>
+    <div class="nav-item" data-page="northbound" onclick="show('northbound', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V8l8-5 8 5v12"/><path d="M9 20v-6h6v6"/><path d="M2 12h2M20 12h2"/></svg>
+      ノースバウンド
+    </div>
+    <div class="nav-item" data-page="scripts" onclick="show('scripts', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6 3 12l5 6M16 6l5 6-5 6M13 4l-2 16"/></svg>
+      スクリプト
+    </div>
+    <div class="nav-label">セキュリティ・管理</div>
+    <div class="nav-item" data-page="users" onclick="show('users', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6M16 11a3 3 0 1 0 0-6M17 21c0-3-1.5-5-4-5.7"/></svg>
+      ユーザー管理
+    </div>
+    <div class="nav-item" data-page="approvals" onclick="show('approvals', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-5"/><path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6z"/></svg>
+      承認キュー <span style="font-size:10px;background:var(--warn);color:#000;border-radius:99px;padding:1px 6px;margin-left:4px">3</span>
+    </div>
+    <div class="nav-item" data-page="certs" onclick="show('certs', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+      証明書
+    </div>
+    <div class="nav-label">統合管理</div>
+    <div class="nav-item" data-page="topology" onclick="show('topology', this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M7.3 11 9.7 11M7.3 13 9.9 13.4M14.2 10.9 16.7 6.6M14.2 13.1 16.7 17.4"/></svg>
+      接続図
+    </div>
+    <div class="nav-item" onclick="openFleet()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M17.5 14v7M14 17.5h7"/></svg>
+      ゲートウェイ群 <span style="font-size:10px;color:var(--text-dim)">（Fleet Manager ↗）</span>
+    </div>
   </nav>
   <div class="side-footer">
     OPC UA Endpoint<br>
     <code>opc.tcp://localhost:4840/uaether</code><br><br>
     v0.1.0-dev ・ 稼働 3 日 04:12<br>
-    証明書: 有効（残り 214 日）
+    証明書: 有効（残り 214 日）<br>
+    <a href="#" style="color:var(--accent)" onclick="openModal('m-login');return false">ログイン画面（AU1）を表示</a>
   </div>
 </aside>
 
 <!-- ============ Topbar ============ -->
 <header>
   <h1 id="page-title">ダッシュボード</h1>
+  <span id="scope-badge" style="background:var(--bg-panel-2);border:1px solid var(--border);border-radius:99px;padding:4px 12px;font-size:12px;color:var(--text-dim)">🖥 このゲートウェイ（gw-001 ・ 現地）</span>
+  <a id="scope-back" href="react-ui-preview-fleet.html" style="display:none;font-size:12px;color:#a99df5">← Fleet に戻る</a>
   <div class="search">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b93a7" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
     <input placeholder="ノード / デバイス / メソッドを検索（NodeId・表示名）">
@@ -297,6 +382,19 @@
   <div class="topbar-status">
     <span><span class="dot ok"></span> UA サーバー起動</span>
     <span>rev <b style="font-family:var(--mono)">42</b></span>
+    <div class="usermenu">
+      <div class="user-chip" onclick="document.getElementById('user-dd').classList.toggle('open')">
+        <div class="avatar">田</div> 田中 <span style="color:var(--text-dim);font-size:11px">Admin ▾</span>
+      </div>
+      <div class="dropdown" id="user-dd">
+        <div class="d-item" style="color:var(--text-dim);cursor:default">田中 太郎（tanaka）<br><span style="font-size:10px">Admin / ConfigEdit / Write / MethodCall</span></div>
+        <hr>
+        <div class="d-item" onclick="toast('info','パスワード変更','自身のパスワード変更ダイアログ（→ AU3）')">パスワード変更</div>
+        <div class="d-item" onclick="toast('info','セッション','有効期限 28 分後（タイムアウト前の再認証リマインド → AU3）')">セッション情報</div>
+        <hr>
+        <div class="d-item" style="color:var(--bad)" onclick="closeUserMenu();toast('ok','ログアウトしました','セッション破棄を監査ログに記録（AC2）')">ログアウト</div>
+      </div>
+    </div>
   </div>
 </header>
 
@@ -435,7 +533,7 @@
 <!-- ================================================================ -->
 <div class="page" id="page-devices">
   <div class="as-toolbar">
-    <button class="btn primary" onclick="toast('info','デバイス追加','appsettings のドライバ設定を UI から作成（接続設定 UI → DESIGN.md §7）')">＋ デバイス追加</button>
+    <button class="btn primary" onclick="openModal('m-adddevice')">＋ デバイス追加</button>
     <div class="spacer"></div>
     <input class="filter-input" placeholder="デバイス検索">
     <div class="chips"><span class="chip on">すべて</span><span class="chip">接続中</span><span class="chip">異常</span></div>
@@ -653,6 +751,490 @@ rev 39  11:58:41  system   Startup</span></pre></div>
   </div>
 </div>
 
+<!-- ================================================================ -->
+<!-- ============ Diagnostics（O1/O8） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-diagnostics">
+  <div class="cards">
+    <div class="card"><div class="label">CPU</div><div class="value">12%</div><div class="sub"><span class="bar" style="width:120px"><i style="width:12%"></i></span></div></div>
+    <div class="card"><div class="label">メモリ</div><div class="value">41%</div><div class="sub">1.6 GB / 4 GB ・ GC 正常</div></div>
+    <div class="card"><div class="label">ディスク（履歴ストア）</div><div class="value">63%</div><div class="sub"><span class="bar warnbar" style="width:120px"><i style="width:63%"></i></span> 70% で警告</div></div>
+    <div class="card good"><div class="label">時刻同期（NTP, §12.2）</div><div class="value">同期</div><div class="sub">オフセット +3.2 ms ・ 次同期 12:46</div></div>
+  </div>
+
+  <div class="section-head"><h2>セッション / サブスクリプション</h2><span class="count">DESIGN.md §12.1</span></div>
+  <table>
+    <thead><tr><th>セッション</th><th>クライアント</th><th>セキュリティ</th><th>購読</th><th>MonitoredItems</th><th>Publish レイテンシ</th><th>生存時間</th></tr></thead>
+    <tbody>
+      <tr><td class="num">#101</td><td>SCADA (Supcon)</td><td>Basic256Sha256 / Sign&Sign</td><td class="num">4</td><td class="num">1,024</td><td class="num">p50 12ms / p99 38ms</td><td class="num">2 日 11 時間</td></tr>
+      <tr><td class="num">#97</td><td>MES ゲートウェイ</td><td>Basic256Sha256 / Sign</td><td class="num">2</td><td class="num">312</td><td class="num">p50 9ms / p99 21ms</td><td class="num">5 時間 02 分</td></tr>
+      <tr class="row-bad"><td class="num">#93</td><td>無名（未承認証明書）</td><td><span class="badge bad">拒否: 不明証明書</span></td><td class="num">—</td><td class="num">—</td><td>—</td><td><button class="btn sm" onclick="show('certs', document.querySelector('[data-page=certs]'))">証明書承認へ</button></td></tr>
+    </tbody>
+  </table>
+
+  <div class="section-head" style="margin-top:24px"><h2>デバイス健全性</h2><div class="spacer"></div><span style="font-size:12px;color:var(--ok)">Online 3</span> ・ <span style="font-size:12px;color:var(--warn)">Degraded 1</span> ・ <span style="font-size:12px;color:var(--bad)">Offline 0</span></div>
+  <table>
+    <thead><tr><th>デバイス</th><th>状態</th><th>最終応答</th><th>エラー率（5m）</th><th>バス使用率</th><th>Backpressure</th></tr></thead>
+    <tbody>
+      <tr><td class="num">plc-modbus-001</td><td><span class="badge ok">Online</span></td><td class="num">+12ms</td><td class="num">0.0%</td><td><span class="bar" style="width:120px"><i style="width:14%"></i></span> 14%</td><td><span class="bar okbar" style="width:120px"><i style="width:8%"></i></span> 8%</td></tr>
+      <tr><td class="num">plc-modbus-002</td><td><span class="badge warn">Degraded</span></td><td class="num">タイムアウト</td><td class="num">38%</td><td><span class="bar warnbar" style="width:120px"><i style="width:71%"></i></span> 71%</td><td><span class="bar warnbar" style="width:120px"><i style="width:78%"></i></span> 78%（警告 75% 超過）</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ イベント履歴（O6） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-events">
+  <div class="as-toolbar">
+    <div class="chips">
+      <span class="chip on">すべて</span>
+      <span class="chip" style="color:var(--bad)">Critical</span>
+      <span class="chip" style="color:var(--warn)">High</span>
+      <span class="chip">Medium</span>
+    </div>
+    <div class="chips">
+      <span class="chip on">全種別</span>
+      <span class="chip">DeviceAlarm</span>
+      <span class="chip">CommunicationError</span>
+      <span class="chip">StateChange</span>
+      <span class="chip">ConfigChange</span>
+    </div>
+    <div class="spacer"></div>
+    <input class="filter-input" type="datetime-local" value="2026-12-31T00:00">
+    <span style="color:var(--text-dim);font-size:12px">〜</span>
+    <input class="filter-input" type="datetime-local" value="2026-12-31T13:00">
+    <button class="btn" onclick="toast('info','CSV エクスポート','選択範囲を CSV でダウンロード')">CSV</button>
+  </div>
+  <table>
+    <thead><tr><th>時刻</th><th>種別</th><th>Severity</th><th>ソース</th><th>メッセージ</th><th>ACK</th><th></th></tr></thead>
+    <tbody>
+      <tr class="row-bad"><td class="num">12:40:58.001</td><td>CommunicationError</td><td><span class="badge bad">High</span></td><td class="num">plc-modbus-002</td><td>接続タイムアウト（自動再接続 3/5）</td><td>—</td><td><button class="btn sm" onclick="openModal('m-event')">EventId ドリルダウン</button></td></tr>
+      <tr><td class="num">12:34:56.110</td><td>ConfigChange</td><td><span class="badge info">Low</span></td><td class="num">AddressSpace</td><td>rev 42 適用（tanaka: +2 ノード）</td><td><span class="badge ok">ACK</span></td><td><button class="btn sm" onclick="openModal('m-event')">詳細</button></td></tr>
+      <tr><td class="num">12:22:31.004</td><td>DeviceAlarm</td><td><span class="badge warn">Medium</span></td><td class="num">Line01/Motor/Temp</td><td>温度 61.2°C — 注意閾値（60°C）超過</td><td><span class="badge ok">ACK</span></td><td><button class="btn sm" onclick="openModal('m-event')">詳細</button></td></tr>
+      <tr><td class="num">11:58:41.000</td><td>StateChange</td><td><span class="badge info">Low</span></td><td class="num">Server</td><td>サーバー起動完了（rev 39 読込）</td><td>—</td><td><button class="btn sm" onclick="openModal('m-event')">詳細</button></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">Retain キャッシュ（直近）と履歴ストア（永続）は同一 API・同一画面で連続表示（§8.4.3 / §8.4.5）。Severity / 種別 / 期間 / ソースでフィルタ。</div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ 履歴トレンド（O7） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-trends">
+  <div class="as-toolbar">
+    <button class="btn primary" onclick="toast('info','ノード追加','履歴有効ノードから検索して系列に追加')">＋ ノード追加</button>
+    <div class="chips">
+      <span class="chip">1 分</span><span class="chip">15 分</span><span class="chip on">1 時間</span><span class="chip">24 時間</span><span class="chip">7 日</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="chips"><span class="chip on">Raw</span><span class="chip">Processed（平均・5min）</span></div>
+    <button class="btn" onclick="toast('info','CSV エクスポート','表示中の系列を CSV でダウンロード')">CSV</button>
+  </div>
+  <div class="bottom-tabs" style="margin-top:0">
+    <svg viewBox="0 0 860 260" style="width:100%;display:block;padding:14px">
+      <g stroke="#2b3145" stroke-width="1"><line x1="40" y1="20" x2="40" y2="220"/><line x1="40" y1="220" x2="840" y2="220"/><line x1="40" y1="120" x2="840" y2="120" stroke-dasharray="3 4"/><line x1="40" y1="70" x2="840" y2="70" stroke-dasharray="3 4"/><line x1="40" y1="170" x2="840" y2="170" stroke-dasharray="3 4"/></g>
+      <g fill="#8b93a7" font-size="10" font-family="monospace"><text x="10" y="24">80</text><text x="10" y="74">60</text><text x="10" y="124">40</text><text x="10" y="174">20</text><text x="10" y="224">0</text><text x="40" y="238">11:41</text><text x="240" y="238">11:56</text><text x="440" y="238">12:11</text><text x="640" y="238">12:26</text><text x="820" y="238">12:41</text></g>
+      <polyline fill="none" stroke="#34c97a" stroke-width="2" points="40,110 120,104 200,112 280,98 360,92 440,88 520,80 600,84 680,72 760,64 840,58"/>
+      <polyline fill="none" stroke="#4f8ef7" stroke-width="2" points="40,150 120,148 200,152 280,146 360,142 440,140 520,136 600,139 680,132 760,128 840,126"/>
+      <polyline fill="none" stroke="#f05a5a" stroke-width="1.5" stroke-dasharray="5 4" points="40,40 840,40" opacity=".6"/>
+      <text x="700" y="34" fill="#f05a5a" font-size="10" font-family="monospace">上限 70°C</text>
+    </svg>
+    <div class="tab-bar"><div class="tab on">系列</div></div>
+    <div class="tab-body" style="max-height:none">
+      <table style="border:none">
+        <thead><tr><th></th><th>ノード</th><th>現在値</th><th>平均</th><th>最大</th><th>最小</th><th>履歴設定</th></tr></thead>
+        <tbody>
+          <tr><td><span class="dot" style="background:#34c97a"></span></td><td class="num">ns=1;i=5002 モーター温度</td><td class="num">62.4 °C</td><td class="num">58.9</td><td class="num">63.1</td><td class="num">54.2</td><td><button class="btn sm" onclick="toast('info','履歴設定','HistoryEnabled=true ・ SamplingInterval=1s ・ 保持 90 日')">編集</button></td></tr>
+          <tr><td><span class="dot" style="background:#4f8ef7"></span></td><td class="num">ns=1;i=5001 モーター回転数</td><td class="num">1482.6 rpm</td><td class="num">1470.2</td><td class="num">1510.0</td><td class="num">1405.5</td><td><button class="btn sm" onclick="toast('info','履歴設定','HistoryEnabled=true ・ SamplingInterval=1s')">編集</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="note-line">ズーム / パン対応。複数ノードの軸ズレは正規化表示切替。系列ごとの CSV エクスポート（→ #22 履歴リングバッファ API）。</div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ サーバーログ（O2） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-logs">
+  <div class="as-toolbar">
+    <div class="chips">
+      <span class="chip on">すべて</span><span class="chip">Error</span><span class="chip">Warn</span><span class="chip">Info</span>
+    </div>
+    <select style="background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:6px 10px;font-size:12px">
+      <option>モジュール: すべて</option><option>Server</option><option>Drivers.Modbus</option><option>History</option><option>Northbound</option><option>Security</option>
+    </select>
+    <div class="spacer"></div>
+    <label style="font-size:12px;color:var(--text-dim);display:flex;align-items:center;gap:6px"><input type="checkbox" checked style="accent-color:var(--accent)"> テール追従</label>
+    <button class="btn" onclick="toast('info','診断ダンプ','diagnostics dump — ログ一式をワンファイルでダウンロード（§12.3）')">診断ダンプ DL</button>
+  </div>
+  <div class="log-view">
+<span class="t-ts">12:41:02.998</span> <span class="t-info">INFO </span> [Server] Publish 完了 seq=98412 latency=12ms<br>
+<span class="t-ts">12:41:03.214</span> <span class="t-info">INFO </span> [Drivers.Modbus] plc-modbus-001 ポーリング OK（42 タグ / 8ms）<br>
+<span class="t-ts">12:40:58.001</span> <span class="t-err">ERROR</span> [Drivers.Modbus] plc-modbus-002 タイムアウト: TCP read timeout after 2000ms — 自動再接続 3/5（次回 +10s）<br>
+<span class="t-ts">12:40:55.770</span> <span class="t-warn">WARN </span> [Northbound] MQTT コネクタ: WAL 滞留 1,204 件（閾値 1,000 超過）— リプレイ推奨<br>
+<span class="t-ts">12:39:12.300</span> <span class="t-info">INFO </span> [History] チェックポイント完了（2.1s, 記録 86,402 件）<br>
+<span class="t-ts">12:34:56.110</span> <span class="t-info">INFO </span> [Server] ApplyEdit rev 42 ユーザー=tanaka（+2 ノード / 検証 ERROR 0）<br>
+<span class="t-ts">12:30:01.004</span> <span class="t-warn">WARN </span> [Security] 不明証明書で接続試行: CN=unknown-client fp=AF:23:9C:... — <a href="#" style="color:var(--accent)" onclick="show('certs', document.querySelector('[data-page=certs]'));return false">承認キュー</a><br>
+  </div>
+  <div class="note-line">リアルタイム tail（SignalR）。監査ログ（AC1: だれが何を）は「ユーザー管理 → 監査ログ」タブ。サポート依頼時は診断ダンプを添付。</div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ OTA（O4） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-ota">
+  <div class="cards">
+    <div class="card"><div class="label">現行バージョン</div><div class="value" style="font-size:20px">v0.1.0-dev</div><div class="sub">build 2026-12-28 ・ <span class="badge ok">署名検証済</span></div></div>
+    <div class="card"><div class="label">適用可能</div><div class="value" style="font-size:20px">v0.2.0</div><div class="sub">manifest 比較: 更新 1 ・ 依存 2</div></div>
+    <div class="card"><div class="label">保守ウィンドウ</div><div class="value" style="font-size:20px">毎週 日 02:00</div><div class="sub">次回: 2027-01-04 02:00</div></div>
+    <div class="card"><div class="label">ロールバック可能</div><div class="value" style="font-size:20px">直前 2 版</div><div class="sub">保持: v0.0.9 / v0.1.0-dev</div></div>
+  </div>
+
+  <div class="section-head"><h2>更新マニフェスト</h2><div class="spacer"></div><button class="btn primary" onclick="openModal('m-ota')">更新を確認してダウンロード</button></div>
+  <table>
+    <thead><tr><th>バージョン</th><th>リリース日</th><th>サイズ</th><th>SHA-256</th><th>署名</th><th>内容</th><th>状態</th></tr></thead>
+    <tbody>
+      <tr><td class="num">v0.2.0</td><td class="num">2026-12-30</td><td class="num">42.1 MB</td><td class="num" style="font-size:11px">a3f1…9c2e</td><td><span class="badge ok">検証済</span></td><td>Modbus バッチ読み最適化 / 履歴圧縮</td><td><span class="badge warn">未適用</span></td></tr>
+      <tr><td class="num">v0.1.0-dev</td><td class="num">2026-12-28</td><td class="num">40.8 MB</td><td class="num" style="font-size:11px">7be2…14d0</td><td><span class="badge ok">検証済</span></td><td>—</td><td><span class="badge info">現行</span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="section-head" style="margin-top:24px"><h2>ロールバック履歴</h2></div>
+  <table>
+    <thead><tr><th>日時</th><th>操作</th><th>FROM → TO</th><th>実行者</th><th>結果</th></tr></thead>
+    <tbody><tr><td class="num">2026-12-20 03:12</td><td>ロールバック</td><td class="num">v0.0.10 → v0.0.9</td><td>suzuki（承認: tanaka）</td><td><span class="badge ok">成功</span> 18s ・ データ損失なし</td></tr></tbody>
+  </table>
+  <div class="section-head" style="margin-top:24px"><h2>Fleet 接続（§5.6.6 / §5.6.9）</h2></div>
+  <table>
+    <thead><tr><th>項目</th><th>値</th><th>状態</th></tr></thead>
+    <tbody>
+      <tr><td>接続モード</td><td class="num">Pull（既定）— 外向き 1 本のみ。UpdateAgent の HTTP 経路を死活報告・メトリクスに共用</td><td><span class="badge ok">稼働</span></td></tr>
+      <tr><td>FleetManager endpoint</td><td class="num">https://fleet.local:8443 ・ ポーリング 30s</td><td><span class="badge ok">最終報告 +2s</span></td></tr>
+      <tr><td><b>相互認証</b>（FleetManager 証明書のピンning）</td><td class="num">pin: AA..BB（不変・自動更新しない）</td><td><span class="badge ok">一致</span></td></tr>
+      <tr><td>オフライン耐性</td><td class="num">切断中もローカル自律運用（設定・収集・監査継続）、再接続時に差分まとめて報告</td><td><span class="badge ok">正常時</span></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">DL → 署名 / ハッシュ検証 → <b>手動承認で適用</b>（自動適用なし、§8.4.9）。保守ウィンドウ外は承認のみで保留。適用は Admin 権限＋4 目承認。<b>適用直前に自動バックアップ</b>を作成し失敗時の復元点を保証（→§10.4、Fleet 展開時も同一）。ローカルでも Fleet 経由でも同一画面・同一 API（§12.3）。</div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ バックアップ（O5） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-backup">
+  <div class="as-toolbar">
+    <button class="btn primary" onclick="openModal('m-backup')">＋ 今すぐバックアップ</button>
+    <button class="btn" onclick="toast('info','検証','全アーカイブの整合性検証を開始（バックグラウンド）')">全件検証</button>
+    <div class="spacer"></div>
+    <span style="font-size:12px;color:var(--text-dim)">保存先: D:\uaether\backups（ローカル）＋ \\nas01\backup（同期）</span>
+  </div>
+  <table>
+    <thead><tr><th>アーカイブ</th><th>作成日時</th><th>種別</th><th>サイズ</th><th>検証</th><th>作成者</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="num">uaether-20261231-0200.tar.zst</td><td class="num">2026-12-31 02:00</td><td>定期 ・ 全体</td><td class="num">1.2 GB</td><td><span class="badge ok">OK</span> 12:00</td><td>system</td><td><div class="btn-group"><button class="btn sm" onclick="toast('info','検証','このアーカイブのみ検証')">検証</button><button class="btn sm danger" onclick="openModal('m-restore')">リストア</button></div></td></tr>
+      <tr><td class="num">uaether-20261230-1412-manual.tar.zst</td><td class="num">2026-12-30 14:12</td><td>手動 ・ 設定のみ</td><td class="num">8.4 MB</td><td><span class="badge ok">OK</span></td><td>tanaka</td><td><div class="btn-group"><button class="btn sm">検証</button><button class="btn sm danger" onclick="openModal('m-restore')">リストア</button></div></td></tr>
+      <tr><td class="num">uaether-20261229-0200.tar.zst</td><td class="num">2026-12-29 02:00</td><td>定期 ・ 全体</td><td class="num">1.2 GB</td><td><span class="badge warn">未検証</span></td><td>system</td><td><div class="btn-group"><button class="btn sm">検証</button><button class="btn sm danger" onclick="openModal('m-restore')">リストア</button></div></td></tr>
+    </tbody>
+  </table>
+
+  <div class="grid2" style="margin-top:24px">
+    <div class="group-box" style="margin:0">
+      <h4>定期スケジュール（§10.4）</h4>
+      <dl class="kv" style="grid-template-columns:120px 1fr">
+        <dt>周期</dt><dd>毎日 02:00（全体）・ 毎時（設定のみ）</dd>
+        <dt>保持世代</dt><dd>日次 14 / 週次 8 / 月次 12</dd>
+        <dt>暗号化</dt><dd>AES-256-GCM（キーは OS キーストア）</dd>
+        <dt>最終成功</dt><dd style="color:var(--ok)">2026-12-31 02:00:41</dd>
+      </dl>
+    </div>
+    <div class="group-box" style="margin:0">
+      <h4>DR リハーサル（§10.4 / §12.3）</h4>
+      <dl class="kv" style="grid-template-columns:120px 1fr">
+        <dt>前回実施</dt><dd>2026-12-15（隔離環境にリストア・RTO 実測 7 分）</dd>
+        <dt>結果</dt><dd><span class="badge ok">PASS</span> ノード数一致 / 監査ログ欠損なし</dd>
+        <dt>次予定</dt><dd>2027-01-15</dd>
+        <dt>手順</dt><dd><a href="#" style="color:var(--accent)" onclick="return false">runbook / DR-01.md</a></dd>
+      </dl>
+      <button class="btn sm" style="margin-top:10px" onclick="toast('info','リハーサル','隔離ディレクトリへ検証リストアを開始（本番データに触れません）')">今すぐリハーサル</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ ノースバウンド（N1/N2/N3） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-northbound">
+  <div class="section-head"><h2>コネクタ状態</h2><span class="count">§8.5</span><div class="spacer"></div><button class="btn" onclick="toast('info','テスト送信','選択コネクタへ疎通確認パケット送信（N2）')">テスト送信</button><button class="btn" onclick="toast('info','WAL リプレイ','期間指定で未送信中継データを再送（§12.4）')">WAL リプレイ</button></div>
+  <table>
+    <thead><tr><th>コネクタ</th><th>状態</th><th>送信件数</th><th>滞留（WAL）</th><th>破棄</th><th>最終成功</th><th>操作</th></tr></thead>
+    <tbody>
+      <tr><td>mqtt-01（MES）</td><td><span class="badge warn">Degraded</span></td><td class="num">812,044</td><td class="num">1,204 <span class="bar warnbar" style="width:70px"><i style="width:60%"></i></span></td><td class="num">12</td><td class="num">12:41:01</td><td><div class="btn-group"><button class="btn sm">詳細</button><button class="btn sm">再接続</button></div></td></tr>
+      <tr><td>rest-01（クラウド Historian）</td><td><span class="badge ok">接続中</span></td><td class="num">96,220</td><td class="num">0</td><td class="num">0</td><td class="num">12:41:03</td><td><div class="btn-group"><button class="btn sm">詳細</button></div></td></tr>
+      <tr><td>db-01（InfluxDB）</td><td><span class="badge ok">接続中</span></td><td class="num">301,880</td><td class="num">3</td><td class="num">0</td><td class="num">12:41:02</td><td><div class="btn-group"><button class="btn sm">詳細</button></div></td></tr>
+    </tbody>
+  </table>
+
+  <div class="section-head" style="margin-top:24px"><h2>配信宣言（uaether:Publish）</h2><span class="count">ノード単位 ・ §8.5.4</span><div class="spacer"></div><input class="filter-input" placeholder="ノード検索"></div>
+  <table>
+    <thead><tr><th>ノード</th><th>配信先</th><th>頻度</th><th>条件</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="num">ns=1;i=5001 モーター回転数</td><td>mqtt-01, db-01</td><td>変化時 + 1s</td><td>Good のみ</td><td><button class="btn sm" onclick="toast('info','配信編集','uaether:Publish 属性を編集（rev +1・Undo 可）')">編集</button></td></tr>
+      <tr><td class="num">ns=1;i=5002 モーター温度</td><td>mqtt-01, db-01, rest-01</td><td>1s</td><td>—</td><td><button class="btn sm" onclick="toast('info','配信編集','uaether:Publish 属性を編集')">編集</button></td></tr>
+    </tbody>
+  </table>
+
+  <div class="section-head" style="margin-top:24px"><h2>Reverse Connect（§8.4.13）</h2><div class="spacer"></div><button class="btn" onclick="toast('info','Listen Endpoint 追加','read-only / 有効期限付きの待ち受けを追加')">＋ Listen Endpoint</button></div>
+  <table>
+    <thead><tr><th>Endpoint</th><th>有効期限</th><th>モード</th><th>確立中セッション</th><th>最終接続</th></tr></thead>
+    <tbody>
+      <tr><td class="num">opc.tcp://0.0.0.0:4841/reverse</td><td class="num">2027-03-31</td><td>read-only</td><td><span class="badge ok">1</span> HQ-SCADA（12:10:02〜）</td><td class="num">12:10:02</td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">滞留・破棄件数はすべて監査ログに記録。WAL はディスク障害時もコミット済みデータを保持（§8.5.6）。</div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ スクリプト（S1/S2） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-scripts">
+  <div class="as-toolbar">
+    <select style="background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:6px 10px;font-size:12px">
+      <option>メソッド: Motor/Start（ns=1;i=6001）</option><option>メソッド: Motor/Stop（ns=1;i=6002）</option><option>スクリプトドライバ: custom-serial-01</option>
+    </select>
+    <div class="spacer"></div>
+    <span style="font-size:11px;color:var(--text-dim)">権限: ScriptEdit（§9.2）</span>
+    <button class="btn" onclick="toast('info','スナップショット実行','モック設備で単発実行 — プロセス値への書込はモックへ隔離（S2）')">スナップショット実行</button>
+    <button class="btn primary" onclick="toast('ok','保存しました','v7（監査ログに記録 ・ rev +1 ・ Undo 可）')">保存</button>
+  </div>
+  <div class="as-layout">
+    <div class="tree-panel">
+      <div class="panel-head">スクリプト一覧</div>
+      <div class="tree">
+        <div class="tree-node sel"><span class="tw">▸</span><span class="nm">Motor/Start</span><span class="cls">v7</span></div>
+        <div class="tree-node"><span class="tw">▸</span><span class="nm">Motor/Stop</span><span class="cls">v3</span></div>
+        <div class="tree-node"><span class="tw">▸</span><span class="nm">custom-serial-01</span><span class="cls">driver</span></div>
+      </div>
+      <div class="panel-head" style="border-top:1px solid var(--border)">リソース制限（Jint）</div>
+      <div style="padding:12px">
+        <dl class="kv"><dt>ステップ上限</dt><dd>1,000,000</dd><dt>壁時計</dt><dd>2,000 ms</dd><dt>メモリ</dt><dd>16 MB</dd><dt>API</dt><dd>UA / Modbus / HTTP（allow-list）</dd></dl>
+      </div>
+    </div>
+    <div class="detail-panel">
+      <div class="panel-head">エディタ（Monaco ・ JS） <div class="spacer"></div><span class="badge info">v7</span></div>
+      <div class="tab-body" style="max-height:none">
+<span class="xml-src"><span class="ln">1</span><span class="cmt">// Motor/Start — インターロック確認 → Coil 書込 → 状態確認</span></span>
+<span class="xml-src"><span class="ln">2</span><span class="tag">const</span> interlock = <span class="tag">await</span> ua.read(<span class="val">'ns=1;i=5010'</span>); <span class="cmt">// Interlock</span></span>
+<span class="xml-src"><span class="ln">3</span><span class="tag">if</span> (interlock.value !== <span class="val">true</span>) <span class="tag">throw</span> <span class="tag">new</span> Error(<span class="val">'UA9100 インターロック解放中'</span>);</span>
+<span class="xml-src"><span class="ln">4</span><span class="tag">await</span> modbus.writeCoil(<span class="val">'plc-modbus-001'</span>, <span class="val">10</span>, <span class="val">true</span>);</span>
+<span class="xml-src"><span class="ln">5</span><span class="tag">const</span> st = <span class="tag">await</span> ua.read(<span class="val">'ns=1;i=5005'</span>); <span class="cmt">// Status</span></span>
+<span class="xml-src"><span class="ln">6</span><span class="tag">if</span> (st.value.Running !== <span class="val">true</span>) <span class="tag">throw</span> <span class="tag">new</span> Error(<span class="val">'UA9101 起動確認タイムアウト'</span>);</span>
+<span class="xml-src"><span class="ln">7</span><span class="tag">return</span> { startedAt: Date.now(), rpm: st.value.Rpm };</span>
+      </div>
+      <div class="panel-head" style="border-top:1px solid var(--border)">バージョン履歴（監査連動）</div>
+      <div class="tab-body" style="max-height:140px"><pre style="color:var(--text-dim)">v7  12:22:10  tanaka   インターロックチェック追加
+v6  12:18:33  tanaka   ステータス確認を追加
+v5  12:10:01  suzuki   初回登録</pre></div>
+    </div>
+  </div>
+  <div class="note-line">メソッド内装（§8.4.12）とスクリプトドライバ（§6.6.6）を同一画面で管理。実行はリソース制限つきサンドボックス。全保存が監査対象。</div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ ユーザー管理（AU4/AC1/AC2） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-users">
+  <div class="as-toolbar">
+    <button class="btn primary" onclick="openModal('m-user')">＋ ユーザー登録</button>
+    <div class="spacer"></div>
+    <input class="filter-input" placeholder="ユーザー検索">
+  </div>
+  <table>
+    <thead><tr><th>ユーザー名</th><th>表示名</th><th>ロール / 権限</th><th>状態</th><th>最終ログイン</th><th>失敗</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="num">tanaka</td><td>田中 太郎</td><td><span class="badge info">Admin</span> <span class="badge info">ConfigEdit</span> <span class="badge info">Write</span> <span class="badge info">MethodCall</span></td><td><span class="badge ok">有効</span></td><td class="num">12:01:44（192.168.1.50）</td><td class="num">0</td><td><div class="btn-group"><button class="btn sm" onclick="openModal('m-user')">編集</button><button class="btn sm" onclick="toast('info','パスワードリセット','次回ログイン時に必須変更（監査記録）')">リセット</button></div></td></tr>
+      <tr><td class="num">suzuki</td><td>鈴木 花子</td><td><span class="badge info">Operator</span> <span class="badge info">Write</span> <span class="badge info">MethodCall</span></td><td><span class="badge ok">有効</span></td><td class="num">08:12:03（192.168.1.62）</td><td class="num">0</td><td><div class="btn-group"><button class="btn sm">編集</button><button class="btn sm">リセット</button><button class="btn sm danger" onclick="toast('warn','無効化しました','監査ログに記録（再有効化も Admin）')">無効化</button></div></td></tr>
+      <tr><td class="num">audit-readonly</td><td>監査アカウント</td><td><span class="badge info">Read</span> <span class="badge info">Audit</span></td><td><span class="badge ok">有効</span></td><td class="num">昨日 17:30</td><td class="num">0</td><td><div class="btn-group"><button class="btn sm">編集</button></div></td></tr>
+      <tr class="row-bad"><td class="num">temp-contractor</td><td>外部業者（仮）</td><td><span class="badge info">Read</span></td><td><span class="badge bad">一時ロック（失敗 5 回）</span></td><td class="num">11:44:02</td><td class="num">5</td><td><div class="btn-group"><button class="btn sm" onclick="toast('ok','ロック解除','解除操作も監査ログに記録（§9.7）')">ロック解除</button></div></td></tr>
+    </tbody>
+  </table>
+
+  <div class="bottom-tabs">
+    <div class="tab-bar">
+      <div class="tab on" onclick="utab(this,'u-audit')">監査ログ（AC1）<span class="n">248</span></div>
+      <div class="tab" onclick="utab(this,'u-login')">ログイン証跡（AC2）</div>
+      <div class="tab" onclick="utab(this,'u-perm')">権限マトリクス（§9.2 の 11 権限型）</div>
+    </div>
+    <div class="tab-body" id="u-audit" style="max-height:280px">
+      <table style="border:none">
+        <thead><tr><th>日時</th><th>ユーザー</th><th>操作</th><th>対象</th><th>Old → New</th><th>結果</th><th>IP</th></tr></thead>
+        <tbody>
+          <tr><td class="num">12:34:56</td><td class="num">tanaka</td><td>ApplyEdit</td><td class="num">rev 42</td><td>— → +2 ノード</td><td><span class="badge ok">成功</span></td><td class="num">192.168.1.50</td></tr>
+          <tr><td class="num">12:41:07</td><td class="num">suzuki</td><td>MethodCall</td><td class="num">Motor/Start</td><td>—</td><td><span class="badge ok">成功</span>（承認: tanaka）</td><td class="num">192.168.1.62</td></tr>
+          <tr><td class="num">12:30:01</td><td class="num">system</td><td> cert trust 試行</td><td>CN=unknown-client</td><td>—</td><td><span class="badge bad">拒否</span></td><td class="num">10.0.4.21</td></tr>
+        </tbody>
+      </table>
+      <div style="padding:10px 4px"><button class="btn sm" onclick="toast('info','CSV','フィルタ条件で CSV エクスポート（§9.3 スキーマ準拠）')">CSV エクスポート</button></div>
+    </div>
+    <div class="tab-body" id="u-login" style="display:none;max-height:280px">
+      <table style="border:none">
+        <thead><tr><th>日時</th><th>ユーザー</th><th>種別</th><th>結果</th><th>IP / セッション</th></tr></thead>
+        <tbody>
+          <tr><td class="num">12:01:44</td><td class="num">tanaka</td><td>Login</td><td><span class="badge ok">成功</span></td><td class="num">192.168.1.50 / sess-77ab</td></tr>
+          <tr><td class="num">11:44:02</td><td class="num">temp-contractor</td><td>LoginFailed ×5</td><td><span class="badge bad">一時ロック</span></td><td class="num">10.0.4.21</td></tr>
+          <tr><td class="num">昨日 18:02:11</td><td class="num">suzuki</td><td>SessionTimeout</td><td><span class="badge warn">失効</span></td><td class="num">sess-31c0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="tab-body" id="u-perm" style="display:none;max-height:280px">
+      <table style="border:none">
+        <thead><tr><th>権限</th><th>Read</th><th>Operator</th><th>Engineer</th><th>Admin</th></tr></thead>
+        <tbody>
+          <tr><td class="num">Read（閲覧）</td><td>●</td><td>●</td><td>●</td><td>●</td></tr>
+          <tr><td class="num">Write（値書換）</td><td>—</td><td>●</td><td>●</td><td>●</td></tr>
+          <tr><td class="num">MethodCall（操作）</td><td>—</td><td>●*</td><td>●</td><td>●</td></tr>
+          <tr><td class="num">ConfigEdit（設定編集）</td><td>—</td><td>—</td><td>●</td><td>●</td></tr>
+          <tr><td class="num">UserAdmin / CertAdmin / Audit …</td><td>—</td><td>—</td><td>—</td><td>●</td></tr>
+        </tbody>
+      </table>
+      <div class="note-line" style="text-align:left">* criticality=High の操作は 4 目承認（AU7）。権限のないボタンは UI 非表示＋サーバー側で二重検証（AU6）。</div>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ 承認キュー（AU7 / 4 目原則） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-approvals">
+  <div class="note-line" style="margin:0 0 16px;text-align:left">criticality=High の操作は「提案者 ≠ 承認者」の二重承認が必要（DESIGN.md §9.6）。承認者は現在のユーザー（田中）と同一であってはなりません。</div>
+  <table>
+    <thead><tr><th>日時</th><th>種別</th><th>対象</th><th>内容</th><th>提案者</th><th>状態</th><th>操作</th></tr></thead>
+    <tbody>
+      <tr><td class="num">12:40:12</td><td>MethodCall</td><td class="num">Motor/Stop（第1ライン）</td><td>非常停止後リセットなしの再停止要求</td><td class="num">suzuki</td><td><span class="badge warn">承認待ち</span></td><td><div class="btn-group"><button class="btn sm primary" onclick="approveRow(this,'承認しました（監査記録: 承認者=tanaka）')">承認</button><button class="btn sm danger" onclick="approveRow(this,'却下しました（コメント必須）')">却下</button></div></td></tr>
+      <tr><td class="num">12:28:40</td><td>設定配布</td><td class="num">rev 42 → gw-114, gw-115</td><td>Fleet 横断設定配布（影響 2 台）</td><td class="num">tanaka</td><td><span class="badge warn">承認待ち</span> <span style="font-size:10px;color:var(--bad)">※提案者本人は承認不可</span></td><td><div class="btn-group"><button class="btn sm" disabled>承認</button><button class="btn sm" disabled>却下</button></div></td></tr>
+      <tr><td class="num">12:05:03</td><td>ユーザー権限</td><td class="num">suzuki +MethodCall</td><td>ロール変更（Operator 維持）</td><td class="num">tanaka</td><td><span class="badge warn">承認待ち</span></td><td><div class="btn-group"><button class="btn sm primary" onclick="approveRow(this,'承認しました')">承認</button><button class="btn sm danger" onclick="approveRow(this,'却下しました')">却下</button></div></td></tr>
+      <tr><td class="num">昨日 15:11</td><td>OTA 適用</td><td class="num">v0.0.10</td><td>保守ウィンドウ内適用</td><td class="num">tanaka</td><td><span class="badge ok">承認済</span>（承認者: yamada）</td><td>—</td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">コメントと承認者・時刻はすべて監査ログ（AC1）に不変記録。承認なしの High 操作はサーバー側で実行拒否（UI だけではない）。</div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ 証明書（O3 / §9.5） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-certs">
+  <div class="cards">
+    <div class="card good"><div class="label">サーバー証明書</div><div class="value" style="font-size:20px">有効</div><div class="sub">残り 214 日 ・ 自動更新 30 日前</div></div>
+    <div class="card"><div class="label">信頼リスト（TrustList）</div><div class="value">17</div><div class="sub">うち期限切れ 1（要クリーンアップ）</div></div>
+    <div class="card bad"><div class="label">承認待ち</div><div class="value">2</div><div class="sub">不明クライアント証明書</div></div>
+    <div class="card"><div class="label">アプリ証明書の有効期限通知</div><div class="value" style="font-size:20px">60 / 30 / 7 日前</div><div class="sub">メール + Web UI バナー</div></div>
+  </div>
+
+  <div class="section-head"><h2>証明書承認キュー（O3）</h2><div class="spacer"></div></div>
+  <table>
+    <thead><tr><th>申請日時</th><th>Subject</th><th>SHA-256 フィンガープリント</th><th>接続元</th><th>操作</th></tr></thead>
+    <tbody>
+      <tr><td class="num">12:30:01</td><td class="num">CN=HQ-SCADA-02</td><td class="num" style="font-size:11px">AF:23:9C:71:…:B4</td><td class="num">10.0.4.21</td><td><div class="btn-group"><button class="btn sm primary" onclick="certRow(this,'信頼リストに追加しました（AuditCertificateTrustEvent 記録）')">承認</button><button class="btn sm danger" onclick="certRow(this,'拒否しました（記録）')">拒否</button></div></td></tr>
+      <tr><td class="num">09:14:52</td><td class="num">CN=unknown</td><td class="num" style="font-size:11px">7D:0F:AA:03:…:E9</td><td class="num">10.0.9.77</td><td><div class="btn-group"><button class="btn sm primary" onclick="certRow(this,'信頼リストに追加しました')">承認</button><button class="btn sm danger" onclick="certRow(this,'拒否しました')">拒否</button></div></td></tr>
+    </tbody>
+  </table>
+
+  <div class="section-head" style="margin-top:24px"><h2>TrustList</h2><div class="spacer"></div><button class="btn" onclick="toast('info','インポート','PEM を信頼リストに追加（監査記録）')">PEM インポート</button></div>
+  <table>
+    <thead><tr><th>Subject</th><th>種別</th><th>有効期限</th><th>ステータス</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="num">CN=HQ-SCADA-01</td><td>クライアント</td><td class="num">2027-08-14</td><td><span class="badge ok">有効</span></td><td><button class="btn sm danger" onclick="toast('warn','失効しました','TrustList から削除（監査記録）')">失効</button></td></tr>
+      <tr><td class="num">CN=uaether-CA</td><td>自己署名 CA</td><td class="num">2031-01-01</td><td><span class="badge ok">有効</span></td><td><button class="btn sm" onclick="toast('info','ローカル CA','uaether-cli cert init — 自己署名 CA の生成 / 更新')">更新</button></td></tr>
+      <tr><td class="num">CN=old-mes-01</td><td>クライアント</td><td class="num">2026-11-02</td><td><span class="badge bad">期限切れ</span></td><td><button class="btn sm danger">削除</button></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ 接続トレースダンプ（O10） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-trace">
+  <div class="cards">
+    <div class="card"><div class="label">リングバッファ</div><div class="value" style="font-size:20px">常時稼働</div><div class="sub">直近 256 MB / 50 万フレーム ・ 低負換保全</div></div>
+    <div class="card"><div class="label">アクティブな条件キャプチャ</div><div class="value">1</div><div class="sub">plc-modbus-002 エラー検知時 +30s</div></div>
+    <div class="card"><div class="label">ガードレール</div><div class="value" style="font-size:20px">5 MB/s 上限</div><div class="sub">自動停止: 1 時間 or 2 GB</div></div>
+    <div class="card"><div class="label">traceId 相関</div><div class="value" style="font-size:20px">UA0012 系</div><div class="sub">エラー ↔ フレーム ↔ ログを相互ジャンプ</div></div>
+  </div>
+
+  <div class="as-toolbar">
+    <button class="btn primary" onclick="openModal('m-trace')">＋ キャプチャ条件作成</button>
+    <select style="background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:6px 10px;font-size:12px">
+      <option>対象: plc-modbus-002（Modbus TCP）</option><option>plc-modbus-001（Modbus TCP）</option><option>opcua-client-001（UA）</option>
+    </select>
+    <div class="chips"><span class="chip on">フレーム</span><span class="chip">セッション確立（DNS/TCP/TLS）</span><span class="chip">全エラー段階</span></div>
+    <div class="spacer"></div>
+    <label style="font-size:12px;color:var(--text-dim);display:flex;align-items:center;gap:6px"><input type="checkbox" checked style="accent-color:var(--accent)"> LIVE</label>
+    <button class="btn" onclick="toast('info','トレースエクスポート','サポート用バンドル生成（traceId・キャプチャ条件・リングサマリを添付 → #81 の診断ダンプに相乗り）')">トレースエクスポート</button>
+  </div>
+  <table>
+    <thead><tr><th>時刻（ms）</th><th>方向</th><th>traceId</th><th>ファンクション</th><th>アドレス / データ</th><th>結果</th><th></th></tr></thead>
+    <tbody>
+      <tr><td class="num">12:41:03.204</td><td>→ plc-002</td><td class="num" style="color:var(--accent);cursor:pointer" onclick="toast('info','traceId','同じ traceId の全フレーム・ログ・監査へジャンプ')">tr-88a2f1</td><td class="num">03 Read HR</td><td class="num">40010 ×2</td><td><span class="badge ok">応答 8ms</span></td><td></td></tr>
+      <tr class="row-bad"><td class="num">12:40:58.001</td><td>→ plc-002</td><td class="num" style="color:var(--accent);cursor:pointer" onclick="toast('info','traceId','同じ traceId に集約: サーバーログ 2 行・デバイス再接続イベント')">tr-77de10</td><td class="num">03 Read HR</td><td class="num">40010 ×2</td><td><span class="badge bad">TIMEOUT 2000ms</span></td><td><button class="btn sm" onclick="toast('info','この前後を表示','検知 -30s / +30s のリングをスナップショット')">前後 30s</button></td></tr>
+      <tr class="row-bad"><td class="num">12:40:56.000</td><td>← plc-002</td><td class="num" style="color:var(--accent);cursor:pointer">tr-77de10</td><td class="num">—</td><td class="num">TCP RST by peer</td><td><span class="badge bad">切断</span></td><td></td></tr>
+      <tr><td class="num">12:40:52.311</td><td>セッション</td><td class="num" style="color:var(--accent);cursor:pointer">tr-77de10</td><td class="num">確立</td><td class="num">DNS 2ms → TCP 4ms → （TLS なし）</td><td><span class="badge ok">OK</span></td><td></td></tr>
+    </tbody>
+  </table>
+  <div class="note-line">フレーム単位の Modbus / UA 通信をリングバッファで常時低負荷保全。条件トリガ（DeviceId・エラー種別）で自動スナップショット。traceId でエラーモデル（§5.3.1）・サーバーログ・監査ログを相互参照。SecretRef 相当の認証フレームはマスキングして記録（§9.4）。</div>
+</div>
+
+<!-- ================================================================ -->
+<!-- ============ 接続図 / トポロジー（T1） ============ -->
+<!-- ================================================================ -->
+<div class="page" id="page-topology">
+  <div class="as-toolbar">
+    <div class="chips"><span class="chip on">階層</span><span class="chip">Force</span></div>
+    <div class="chips"><span class="chip on">設備〜GW</span><span class="chip">+ ノースバウンド</span><span class="chip">+ Reverse（Fleet）</span></div>
+    <div class="spacer"></div>
+    <button class="btn" onclick="toast('info','レイアウト保存','手動で固定した位置を保存（ブラウザ別でなくサーバー側）')">レイアウト保存</button>
+    <button class="btn" onclick="toast('info','CSV','グラフ構造をエクスポート（設備台帳 §5.6.4 と突合可能）')">CSV</button>
+  </div>
+  <div class="bottom-tabs" style="margin-top:0">
+    <svg viewBox="0 0 880 420" style="width:100%;display:block;padding:14px;font-family:var(--mono)">
+      <defs><marker id="arw" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 6 3 0 6" fill="#4f8ef7"/></marker></defs>
+      <g stroke="#2b3145" stroke-width="1.5" fill="none">
+        <path d="M120 105 H 230" stroke="#34c97a"/><path d="M120 175 H 230" stroke="#34c97a"/>
+        <path d="M120 265 H 230" stroke="#f05a5a" stroke-dasharray="5 4"/><path d="M120 335 H 230" stroke="#f05a5a" stroke-dasharray="5 4"/>
+        <path d="M330 140 H 430" stroke="#34c97a"/><path d="M330 300 H 430" stroke="#e8b93e"/>
+        <path d="M530 140 C 620 140 620 220 700 220" stroke="#34c97a" marker-end="url(#arw)"/>
+        <path d="M530 300 C 620 300 620 240 700 240" stroke="#e8b93e" stroke-dasharray="5 4" marker-end="url(#arw)"/>
+        <path d="M480 92 V 40 H 700" stroke="#7c5cf7" stroke-dasharray="2 3" marker-end="url(#arw)"/>
+      </g>
+      <g font-size="11" fill="#8b93a7">
+        <text x="150" y="98">RS-485 bus-1</text><text x="150" y="168">RS-485 bus-1</text><text x="150" y="258">Modbus TCP</text><text x="150" y="328">Modbus TCP</text>
+        <text x="352" y="133">42 ノード</text><text x="352" y="293">28 ノード ・ Bad 28</text>
+        <text x="592" y="180">1s 間隔</text><text x="588" y="278">WAL 1,204 滞留</text>
+        <text x="560" y="33">Fleet Pull（§5.6.6）</text>
+      </g>
+      <g font-size="12">
+        <rect x="30" y="88" width="90" height="30" rx="6" fill="#171a23" stroke="#34c97a"/><text x="42" y="107" fill="#e6e9f0">M-101</text>
+        <rect x="30" y="158" width="90" height="30" rx="6" fill="#171a23" stroke="#34c97a"/><text x="42" y="177" fill="#e6e9f0">P-201</text>
+        <rect x="30" y="248" width="90" height="30" rx="6" fill="#171a23" stroke="#f05a5a"/><text x="42" y="267" fill="#e6e9f0">T-305</text>
+        <rect x="30" y="318" width="90" height="30" rx="6" fill="#171a23" stroke="#f05a5a"/><text x="42" y="337" fill="#e6e9f0">V-12</text>
+        <rect x="230" y="110" width="100" height="60" rx="8" fill="#1e2230" stroke="#34c97a"/><text x="244" y="135" fill="#e6e9f0">plc-001</text><text x="244" y="155" fill="#8b93a7" font-size="10">Modbus TCP</text>
+        <rect x="230" y="270" width="100" height="60" rx="8" fill="#1e2230" stroke="#e8b93e"/><text x="244" y="295" fill="#e6e9f0">plc-002</text><text x="244" y="315" fill="#e8b93e" font-size="10">再接続 3/5</text>
+        <rect x="430" y="112" width="100" height="56" rx="8" fill="#171a23" stroke="#34c97a"/><text x="452" y="137" fill="#e6e9f0">gw-101</text><text x="447" y="157" fill="#8b93a7" font-size="10">rev 42</text>
+        <rect x="430" y="272" width="100" height="56" rx="8" fill="#171a23" stroke="#e8b93e"/><text x="452" y="297" fill="#e6e9f0">gw-103</text><text x="447" y="317" fill="#e8b93a7" font-size="10">rev 41</text>
+        <rect x="700" y="206" width="120" height="48" rx="8" fill="#1e2230" stroke="#4f8ef7"/><text x="714" y="226" fill="#e6e9f0">mqtt-01 MES</text><text x="714" y="244" fill="#8b93a7" font-size="10">812,044 送信</text>
+        <rect x="700" y="26" width="120" height="40" rx="8" fill="#1e2230" stroke="#7c5cf7"/><text x="714" y="51" fill="#e6e9f0">Fleet Manager</text>
+      </g>
+    </svg>
+    <div class="tab-bar"><div class="tab on">凡例 / ドリルダウン</div></div>
+    <div class="tab-body" style="max-height:none;font-family:inherit">
+      <span style="display:inline-flex;align-items:center;gap:6px;margin-right:22px"><span class="dot ok"></span> Online</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;margin-right:22px"><span class="dot warn"></span> Degraded（エラー率 / Backpressure ラベル付き）</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;margin-right:22px"><span class="dot bad"></span> Offline（点線エッジ）</span>
+      <span style="font-size:11px;color:var(--text-dim)">ノードクリック → デバイス / ノースバウンド / ノード画面へドリルダウン。Babylon.js 2D（#8 と同一シーン基盤）で描画、1000 ノードは LOD 化。</span>
+    </div>
+  </div>
+  <div class="note-line">設備 ↔ バス（シリアル共有 §6.5）↔ ドライバ ↔ GW ↔ ノースバウンドまでを 1 画面で。状態は SignalR でリアルタイム更新（#62 のストリーム再利用）。レイアウトは自動（階層 / Force）＋手動固定保存。</div>
+</div>
+
 </main>
 
 <!-- ============ Modals ============ -->
@@ -724,6 +1306,180 @@ rev 39  11:58:41  system   Startup</span></pre></div>
   </div>
 </div>
 
+<div class="overlay" id="m-login">
+  <div class="login-box">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:22px">
+      <div class="logo-mark" style="width:36px;height:36px">u</div>
+      <div><b style="font-size:16px">uaether</b><small style="display:block;color:var(--text-dim);font-size:11px">Web 管理コンソール</small></div>
+    </div>
+    <div class="field"><label>ユーザー名</label><input placeholder="ユーザー名" autocomplete="username"></div>
+    <div class="field"><label>パスワード</label><input type="password" placeholder="••••••••" autocomplete="current-password"></div>
+    <button class="btn primary" style="width:100%;padding:10px;margin-top:4px" onclick="closeModal('m-login');toast('ok','ログインしました','監査ログに Login を記録（AC2）')">ログイン</button>
+    <div class="note-line">
+      失敗時は原因を曖昧に通知（ユーザー existence を漏らさない）。失敗 5 回で一時ロック（§9.7）。<br>
+      🔒 HTTPS 強制 ・ セッション Cookie（Secure / HttpOnly / SameSite）
+    </div>
+    <div style="text-align:center;margin-top:14px;font-size:11px;color:var(--text-dim)">初回起動時は初期管理者作成フローへ（AU5）</div>
+  </div>
+</div>
+
+<div class="overlay" id="m-event">
+  <div class="modal" style="width:560px">
+    <div class="m-head">イベント詳細（EventId ドリルダウン）</div>
+    <div class="m-body">
+      <b>CommunicationError</b> — 12:40:58.001 ・ Severity <span class="badge bad">High</span><br>
+      <div class="impact" style="text-align:left;font-family:var(--mono);font-size:11.5px;line-height:1.9">
+        EventId&nbsp;&nbsp;&nbsp;&nbsp; {7c3e9a12-…-0421}<br>
+        Source&nbsp;&nbsp;&nbsp;&nbsp; ns=1;i=4002 (plc-modbus-002)<br>
+        Message&nbsp;&nbsp; TCP read timeout after 2000ms<br>
+        ReceivedTime 12:40:58.001 ・ LocalTime 同期 +3.2ms<br>
+        Retain&nbsp;&nbsp;&nbsp;&nbsp; true → 履歴ストアへ永続化済
+      </div>
+      関連: <b>Flow（ns=1;i=5003）</b> ほか 28 ノードの品質が Bad。自動再接続 3/5 回目。
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-event');toast('ok','ACK','確認済みとしてマーク（監査記録）')">ACK</button>
+      <button class="btn" onclick="closeModal('m-event');show('devices', document.querySelector('[data-page=devices]'))">デバイス画面へ</button>
+      <button class="btn primary" onclick="closeModal('m-event')">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-ota">
+  <div class="modal" style="width:520px">
+    <div class="m-head">更新の確認 — v0.1.0-dev → v0.2.0</div>
+    <div class="m-body">
+      マニフェスト比較の結果:
+      <div class="impact" style="text-align:left;font-family:var(--mono);font-size:11.5px;line-height:1.9">
+        更新モジュール 1（Uaether.Drivers.Modbus）<br>
+        依存ライブラリ 2（OPCFoundation.NetStandard 昇格）<br>
+        スキーマ変更 <span style="color:var(--ok)">なし</span>（ロールバック互換）<br>
+        署名: uaether-release-key ・ SHA-256 一致 <span style="color:var(--ok)">✔</span>
+      </div>
+      適用は<b>ダウンロード＋手動承認後</b>に行われます（§8.4.9）。保守ウィンドウ（日 02:00）外のため保留になります。
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-ota')">キャンセル</button>
+      <button class="btn primary" onclick="closeModal('m-ota');toast('ok','ダウンロード開始','42.1 MB ・ 署名検証 → 承認待ちキューへ')">ダウンロード</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-backup">
+  <div class="modal">
+    <div class="m-head">バックアップ作成</div>
+    <div class="m-body">
+      範囲を選択してください:
+      <div class="impact" style="text-align:left">
+        <label style="display:block;margin-bottom:6px"><input type="radio" name="bkp" checked style="accent-color:var(--accent)"> 全体（設定 + アドレス空間 + 履歴 + 監査）</label>
+        <label style="display:block;margin-bottom:6px"><input type="radio" name="bkp" style="accent-color:var(--accent)"> 設定のみ（appsettings + rev スナップショット）</label>
+        <label style="display:block"><input type="checkbox" checked style="accent-color:var(--accent)"> 完了後に自動検証</label>
+      </div>
+      保存先: D:\uaether\backups ＋ \\nas01\backup
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-backup')">キャンセル</button>
+      <button class="btn primary" onclick="closeModal('m-backup');toast('ok','バックアップ作成中','uaether-20261231-1245-manual.tar.zst（完了時に検証）')">作成</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-restore">
+  <div class="modal">
+    <div class="m-head" style="color:var(--bad)">⚠ リストアの確認</div>
+    <div class="m-body">
+      <b>uaether-20261231-0200.tar.zst</b> からリストアします。
+      <div class="impact">
+        現在の設定・アドレス空間・履歴が<b>すべて上書き</b>されます。<br>
+        実行前に自動で現在状態のバックアップを作成します。<br>
+        <span style="font-size:11px">Admin 権限 + 4 目承認（§9.6）が必要。サービスは再起動します。</span>
+      </div>
+      <div style="margin-top:12px;font-size:12px"><input type="checkbox" id="r-confirm" style="accent-color:var(--accent)"> 影響を理解し、リハーサル済みであることを確認</div>
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-restore')">キャンセル</button>
+      <button class="btn danger" onclick="if(!document.getElementById('r-confirm').checked){toast('bad','確認できません','チェックが必要です');return;}closeModal('m-restore');toast('info','承認リクエスト送信','承認者の承認後に実行されます（4 目承認）')">リストアを申請</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-user">
+  <div class="modal" style="width:520px">
+    <div class="m-head">ユーザー登録 / 編集</div>
+    <div class="m-body" style="color:var(--text)">
+      <div class="detail-grid" style="margin-bottom:8px">
+        <div class="field"><label>ユーザー名</label><input value="sato"></div>
+        <div class="field"><label>表示名</label><input value="佐藤 次郎"></div>
+        <div class="field full"><label>初期パスワード（次回ログイン時に必須変更）</label><input type="password" placeholder="••••••••"></div>
+      </div>
+      <label style="display:block;font-size:11px;color:var(--text-dim);margin-bottom:6px">権限（§9.2 の 11 権限型）</label>
+      <div class="impact" style="text-align:left">
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px">
+          <label><input type="checkbox" style="accent-color:var(--accent)"> Read</label>
+          <label><input type="checkbox" checked style="accent-color:var(--accent)"> Write</label>
+          <label><input type="checkbox" checked style="accent-color:var(--accent)"> MethodCall</label>
+          <label><input type="checkbox" style="accent-color:var(--accent)"> ConfigEdit</label>
+          <label><input type="checkbox" style="accent-color:var(--accent)"> ScriptEdit</label>
+          <label><input type="checkbox" style="accent-color:var(--accent)"> Acknowledge</label>
+          <label><input type="checkbox" style="accent-color:var(--accent)"> UserAdmin</label>
+          <label><input type="checkbox" style="accent-color:var(--accent)"> CertAdmin</label>
+          <label><input type="checkbox" style="accent-color:var(--accent)"> Audit</label>
+        </div>
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-user')">キャンセル</button>
+      <button class="btn primary" onclick="closeModal('m-user');toast('ok','登録しました','監査ログに UserCreate を記録')">登録</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-trace">
+  <div class="modal" style="width:520px">
+    <div class="m-head">キャプチャ条件作成（O10）</div>
+    <div class="m-body" style="color:var(--text)">
+      <div class="detail-grid" style="margin-bottom:8px">
+        <div class="field"><label>対象 DeviceId</label>
+          <select style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"><option>plc-modbus-002</option><option>plc-modbus-001</option><option>opcua-client-001</option><option>全デバイス（ガードレール厳格化）</option></select></div>
+        <div class="field"><label>トリガ</label>
+          <select style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"><option>エラー検知時（タイムアウト / RST / TLS 失敗）</option><option>品質 Bad 遷移時</option><option>手動（待機なし）</option></select></div>
+        <div class="field"><label>捕捉範囲</label>
+          <select style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"><option>検知 -30s / +30s（リングから）</option><option>-2s / +10s</option><option>検知から継続（上限 10 分）</option></select></div>
+        <div class="field"><label>レイヤ</label>
+          <select style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"><option>フレーム + セッション確立</option><option>フレームのみ</option><option>全段階（DNS / TCP / TLS / セッション）</option></select></div>
+      </div>
+      <div class="note-line" style="margin-top:4px">ガードレール: レート上限 5 MB/s ・ 最大 2 GB or 1 時間で自動停止。認証フレームはマスキング記録（§9.4）。生成物は traceId でサーバーログ / 監査と相関。</div>
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-trace')">キャンセル</button>
+      <button class="btn primary" onclick="closeModal('m-trace');toast('ok','キャプチャ条件を有効化しました','trig: plc-modbus-002 / エラー検知時 ±30s（監査記録）')">有効化</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="m-adddevice">
+  <div class="modal" style="width:560px">
+    <div class="m-head">デバイス追加（V5）</div>
+    <div class="m-body" style="color:var(--text)">
+      <div class="detail-grid" style="margin-bottom:8px">
+        <div class="field"><label>ドライバ（IDriverFactory）</label>
+          <select><option>Modbus TCP</option><option>Modbus RTU</option><option>OPC UA Client</option><option>Serial（独自）</option><option>Virtual（シミュレータ）</option><option>スクリプトドライバ…</option></select></div>
+        <div class="field"><label>DeviceId（英数・一意）</label><input value="plc-modbus-003" style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"></div>
+        <div class="field full"><label>表示名</label><input value="第3ライン PLC" style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"></div>
+        <div class="field"><label>ホスト / ポート</label><input value="192.168.1.12:502" style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"></div>
+        <div class="field"><label>スレーブ ID / ポーリング</label><input value="1 ・ 500 ms" style="width:100%;background:var(--bg-panel-2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px"></div>
+        <div class="field full"><label>認証シークレット（SecretRef — 保存后再表示不可、§9.4）</label><input type="password" placeholder="SecretRef を入力（例: env:MODBUS_PWD / vault:...）"></div>
+      </div>
+      <div class="note-line" style="margin-top:4px">保存時に接続テスト（DNS / TCP / TLS / セッション別エラー表示）。設定は appsettings に反映され、監査ログに記録。</div>
+    </div>
+    <div class="m-foot">
+      <button class="btn" onclick="closeModal('m-adddevice')">接続テスト</button>
+      <button class="btn" onclick="closeModal('m-adddevice')">キャンセル</button>
+      <button class="btn primary" onclick="closeModal('m-adddevice');toast('ok','追加しました','plc-modbus-003 — 接続テスト成功（12ms）')">保存</button>
+    </div>
+  </div>
+</div>
+
 <!-- ============ AI Assistant ============ -->
 <button class="ai-fab" onclick="toggleAi()" title="AI アシスタント">✦</button>
 <div class="ai-panel" id="ai-panel">
@@ -758,14 +1514,17 @@ rev 39  11:58:41  system   Startup</span></pre></div>
 <div class="toasts" id="toasts"></div>
 
 <script>
-  const titles = { dashboard: 'ダッシュボード', devices: 'デバイス', addressspace: 'アドレス空間' };
+  const titles = { dashboard: 'ダッシュボード', devices: 'デバイス', addressspace: 'アドレス空間',
+    diagnostics: '診断（O1）', events: 'イベント / アラーム履歴（O6）', trends: '履歴トレンド（O7）', logs: 'サーバーログ（O2）', trace: '接続トレースダンプ（O10）', topology: '接続図 / トポロジー（T1）',
+    ota: '更新（OTA・O4）', backup: 'バックアップ / リストア（O5）', northbound: 'ノースバウンド / 接続（N1-N3）', scripts: 'スクリプト（S1/S2）',
+    users: 'ユーザー管理 / 監査（AU4・AC1）', approvals: '承認キュー（4 目原則・AU7）', certs: '証明書（O3・§9.5）' };
   function show(page, el) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.getElementById('page-' + page).classList.add('active');
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-    el.classList.add('active');
+    if (el) el.classList.add('active');
     document.getElementById('page-title').textContent = titles[page];
-    history.replaceState(null, '', '/' + (page === 'dashboard' ? '' : page));
+    try { history.replaceState(null, '', '/' + (page === 'dashboard' ? '' : page)); } catch (e) { /* file:// では URL 更新不可（B2 は http 配信時） */ }
   }
   function sel(el) {
     document.querySelectorAll('.tree-node').forEach(n => n.classList.remove('sel'));
@@ -781,6 +1540,41 @@ rev 39  11:58:41  system   Startup</span></pre></div>
   function closeModal(id) { document.getElementById(id).classList.remove('open'); }
   document.querySelectorAll('.overlay').forEach(o =>
     o.addEventListener('click', e => { if (e.target === o) o.classList.remove('open'); }));
+  function openFleet() { window.open("react-ui-preview-fleet.html", "_blank"); }
+  (function scopeAndDeepLink() {
+    const gw = new URLSearchParams(location.search).get("gw");
+    const b = document.getElementById("scope-badge");
+    if (gw) {
+      b.textContent = '🌐 Fleet 経由表示 — ' + gw;
+      b.style.borderColor = '#7c5cf7'; b.style.color = '#a99df5';
+      document.getElementById('scope-back').style.display = 'inline';
+    }
+    const pg = (location.hash || '').replace('#', '');
+    if (pg && document.getElementById('page-' + pg))
+      show(pg, document.querySelector('[data-page=' + pg + ']'));
+  })();
+
+  // ===== ヘッダー / 運用画面ヘルパー =====
+  function closeUserMenu() { document.getElementById('user-dd').classList.remove('open'); }
+  document.addEventListener('click', e => { if (!e.target.closest('.usermenu')) closeUserMenu(); });
+  function utab(el, id) {
+    el.parentElement.querySelectorAll('.tab').forEach(t => t.classList.remove('on'));
+    el.classList.add('on');
+    ['u-audit','u-login','u-perm'].forEach(t =>
+      document.getElementById(t).style.display = (t === id ? 'block' : 'none'));
+  }
+  function approveRow(btn, msg) {
+    const row = btn.closest('tr');
+    row.querySelector('td:nth-child(6)').innerHTML = '<span class="badge ok">承認済</span>';
+    row.querySelector('td:last-child').textContent = '—';
+    toast('ok', '承認キュー更新', msg + '（提案者 ≠ 承認者を検証）');
+  }
+  function certRow(btn, msg) {
+    const row = btn.closest('tr');
+    row.style.opacity = '.4';
+    row.querySelector('td:last-child').textContent = '—';
+    toast('ok', '証明書', msg);
+  }
   function toast(kind, title, msg) {
     const t = document.createElement('div');
     t.className = 'toast ' + kind;

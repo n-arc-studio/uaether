@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<!-- uaether Godot クライアント（UaetherGodot・Godot 4/.NET）完成イメージ — §5.1 レイアウト準拠 / Web 側は react-ui-preview.html（GW）と react-ui-preview-fleet.html -->
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>uaether Godot クライアント — 完成イメージ</title>
+<style>
+  :root {
+    --bg: #101218; --panel: #1a1e28; --panel2: #222735; --hover: #2a3040; --border: #303748;
+    --text: #e6e9f0; --dim: #8b93a7; --accent: #4cc38a; --accent2: #2e7d5b;
+    --blue: #4f8ef7; --warn: #e8b93e; --bad: #ef5a5a; --mono: "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Noto Sans CJK JP", "Segoe UI", system-ui, sans-serif; background: #000; color: var(--text); font-size: 13px;
+    display: grid; place-items: center; height: 100vh; }
+  /* モードゲート: 既定は監視のみ — 編集コンポーネントは編集セッション開始時のみ現れる（§5.2 / §5.6.3） */
+  body[data-mode="view"] .win { grid-template-rows: 34px 40px 26px 1fr 170px 24px; }
+  body[data-mode="view"] .detail { display: none; }
+  body[data-mode="view"] .workspace { grid-template-columns: 300px 1fr; }
+  body[data-mode="view"] .tbtn.edit-only, body[data-mode="view"] #d-src { opacity: .35; pointer-events: none; }
+  body[data-mode="fb"] #mban { background: rgba(232,185,62,.12); color: var(--warn); }
+  /* Godot ウィンドウ枠 */
+  .win { width: 1240px; height: 860px; background: var(--bg); border: 1px solid #444; border-radius: 10px; overflow: hidden;
+    display: grid; grid-template-rows: 34px 40px 1fr 170px 24px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  .titlebar { background: #14171f; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--dim); }
+  .titlebar b { color: var(--text); } .traffic { display: flex; gap: 6px; } .traffic i { width: 11px; height: 11px; border-radius: 50%; background: #444; }
+  .menubar { grid-row: 1; grid-column: 1; display: none; }
+  .toolbar { background: var(--panel); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 6px; padding: 0 12px; }
+  .tbtn { background: var(--panel2); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .tbtn:hover { border-color: var(--accent); } .tbtn.primary { background: var(--accent2); border-color: var(--accent); color: #fff; }
+  .tbtn:disabled { opacity: .45; cursor: not-allowed; }
+  .conn { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--dim); margin-left: auto; font-family: var(--mono); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; } .dot.ok { background: var(--accent); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .workspace { display: grid; grid-template-columns: 300px 380px 1fr; border-bottom: 1px solid var(--border); min-height: 0; }
+  .tree, .detail, .viewport { overflow-y: auto; min-height: 0; }
+  .tree { background: var(--panel); border-right: 1px solid var(--border); padding: 10px 8px; font-size: 12.5px; }
+  .tn { padding: 5px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+  .tn:hover { background: var(--hover); } .tn.sel { background: var(--accent2); color: #fff; }
+  .tn .q { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; }
+  .ind { margin-left: 16px; }
+  .tree-foot { margin-top: 12px; padding: 8px; border-top: 1px dashed var(--border); display: flex; gap: 6px; }
+  .detail { background: var(--bg); border-right: 1px solid var(--border); padding: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+  .panel h4 { font-size: 11px; color: var(--dim); letter-spacing: 1px; margin-bottom: 8px; }
+  .frow { display: grid; grid-template-columns: 100px 1fr; gap: 6px 8px; align-items: center; margin-bottom: 6px; font-size: 12px; }
+  .frow label { color: var(--dim); }
+  .inp { background: var(--panel2); border: 1px solid var(--border); border-radius: 5px; color: var(--text); padding: 5px 8px; font-size: 12px; width: 100%; }
+  .inp.mono { font-family: var(--mono); }
+  .live { display: flex; align-items: baseline; gap: 10px; }
+  .live b { font-size: 22px; font-family: var(--mono); color: var(--accent); }
+  .spark { letter-spacing: 1px; font-family: var(--mono); color: var(--dim); }
+  .viewport { position: relative; background: #0c0e13; }
+  .vp-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .vp-badge { position: absolute; top: 10px; right: 12px; background: rgba(20,23,31,.85); border: 1px solid var(--accent); color: var(--accent);
+    font-size: 10.5px; font-family: var(--mono); padding: 3px 9px; border-radius: 20px; }
+  .vp-hud { position: absolute; top: 10px; left: 12px; font-size: 11px; color: var(--dim); font-family: var(--mono); line-height: 1.8; }
+  .vp-hud b { color: var(--text); }
+  .vp-legend { position: absolute; bottom: 10px; left: 12px; right: 12px; display: flex; gap: 16px; font-size: 11px; color: var(--dim); }
+  .dock { background: var(--panel); display: grid; grid-template-rows: 30px 1fr; min-height: 0; }
+  .dock-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); align-items: center; padding: 0 8px; }
+  .dtab { padding: 6px 14px; font-size: 12px; color: var(--dim); cursor: pointer; border-radius: 6px 6px 0 0; }
+  .dtab.on { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-bottom-color: var(--panel2); margin-bottom: -1px; }
+  .dock-body { overflow: auto; padding: 10px 14px; font-size: 12px; }
+  .dpane { display: none; } .dpane.on { display: block; }
+  .xml { font-family: var(--mono); font-size: 11.5px; line-height: 1.7; }
+  .xml .tag { color: #7fb3ff; } .xml .attr { color: #d7a86f; } .xml .val { color: #a5d6a7; } .xml .cmt { color: #5f6879; } .xml .bad { color: var(--bad); }
+  .errrow { display: flex; gap: 10px; padding: 5px 6px; border-radius: 5px; align-items: baseline; }
+  .errrow:hover { background: var(--hover); cursor: pointer; }
+  .code { font-family: var(--mono); color: var(--bad); min-width: 130px; font-size: 11px; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th { text-align: left; color: var(--dim); font-weight: 500; padding: 5px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 5px 8px; border-bottom: 1px solid var(--border); font-family: var(--mono); }
+  .statusbar { background: #14171f; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 18px; padding: 0 12px; font-size: 11px; color: var(--dim); font-family: var(--mono); }
+  /* コンテキストメニュー */
+  .ctx { position: absolute; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 6px; width: 200px; z-index: 50;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5); display: none; }
+  .ctx.open { display: block; }
+  .ci { padding: 7px 10px; border-radius: 5px; font-size: 12px; cursor: pointer; display: flex; gap: 8px; }
+  .ci:hover { background: var(--hover); } .ci.danger { color: var(--bad); } .ci .k { margin-left: auto; color: var(--dim); font-family: var(--mono); font-size: 10.5px; }
+  .toasts { position: absolute; bottom: 40px; right: 14px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
+  .toast { background: var(--panel2); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; padding: 10px 14px; font-size: 11.5px; min-width: 260px; }
+  .toast.bad { border-left-color: var(--bad); } .toast.warn { border-left-color: var(--warn); }
+  .toast b { display: block; margin-bottom: 2px; } .toast span { color: var(--dim); }
+  svg text { font-family: var(--mono); }
+</style>
+</head>
+<body>
+<div class="win">
+
+  <div class="titlebar">
+    <span class="traffic"><i style="background:#ef5a5a"></i><i style="background:#e8b93e"></i><i style="background:#34c97a"></i></span>
+    <b>uaether</b> — アドレス空間編集（Godot 4 / .NET 9 ・ Windows ・ Vulkan）
+    <span style="margin-left:auto">UaetherGodot v0.1.0-dev — <a href="godot-native-ui.png" style="color:var(--accent)">Godot ネイティブ実装済み（スクリーンショット）</a></span>
+  </div>
+
+  <div class="toolbar">
+    <button class="tbtn edit-only" onclick="toast('info','インポート','nodes.xml / CSV / XLSX → バックエンド検証 → 双向同期（§5.2）')">インポート</button>
+    <button class="tbtn" onclick="toast('info','エクスポート','現在のアドレス空間を XML でエクスポート')">エクスポート</button>
+    <button class="tbtn" onclick="dtab(null,'err')">検証</button>
+    <button class="tbtn primary edit-only" onclick="toast('ok','適用','ApplyEdit（expected_revision=42）→ 楽観検証 → Applied。監査記録済み')">適用</button>
+    <button class="tbtn edit-only" onclick="toast('info','Undo','BrowseName 変更 を戻した（Ctrl+Z）')">↩ Undo</button>
+    <button class="tbtn edit-only" onclick="toast('info','Redo','Ctrl+Y')">↪ Redo</button>
+    <input class="inp" style="width:180px;margin-left:8px" placeholder="ノード検索 🔍">
+    <div class="conn">
+      <span class="dot ok"></span> opc.tcp://192.168.1.20:4840 ・ gRPC ・ Basic256Sha256
+      <span style="color:var(--accent)">rev 42</span>
+      <span style="margin:0 6px">|</span>
+      <span style="font-size:10.5px">起動モード:</span>
+      <button class="tbtn" id="m-view" onclick="setMode('view')">👁 監視 / ツイン</button>
+      <button class="tbtn" id="m-fleet" onclick="setMode('fleet')">✎ 編集（Fleet 経由・既定）</button>
+      <button class="tbtn" id="m-fb" onclick="setMode('fb')">⚠ 単独 GW 編集（例外）</button>
+    </div>
+  </div>
+
+  <div class="modebanner" id="mban" style="padding:6px 14px;font-size:11.5px;border-bottom:1px solid var(--border)"></div>
+
+  <div class="workspace" style="position:relative">
+    <!-- ツリー -->
+    <div class="tree">
+      <div style="font-size:11px;color:var(--dim);padding:2px 8px 8px">アドレス空間ツリー（ServerStatus 購読で品質 dot 更新）</div>
+      <div class="tn"><span>📁</span> Line01</div>
+      <div class="tn ind"><span>📁</span> Motor</div>
+      <div class="tn ind" style="margin-left:32px"><span>🟢</span> RPM<span class="q dot ok"></span></div>
+      <div class="tn ind sel" style="margin-left:32px" oncontextmenu="openCtx(event)"><span>🔴</span> Temp<span class="q dot bad"></span></div>
+      <div class="tn ind"><span>📁</span> Pump</div>
+      <div class="tn ind" style="margin-left:32px"><span>🟢</span> Flow<span class="q dot ok"></span></div>
+      <div class="tn ind"><span>📁</span> Valve</div>
+      <div class="tn ind" style="margin-left:32px"><span>🟢</span> Pos<span class="q dot ok"></span></div>
+      <div class="tn"><span>📁</span> 倉庫</div>
+      <div class="tn ind" style="margin-left:32px"><span>🟡</span> Tank305/Temp<span class="q dot warn"></span></div>
+      <div class="tree-foot">
+        <button class="tbtn" onclick="toast('info','ノード作成','NodeClass 選択（Variable / Object / Method …）— 子ノードの扱い確認ダイアログ付き')">＋ ノード作成</button>
+        <button class="tbtn" onclick="toast('warn','削除','子ノード 2 件の扱いを確認（移動 / 削除 / 孤立）')">－ 削除 / 複製</button>
+      </div>
+      <div style="font-size:10.5px;color:var(--dim);margin-top:10px;line-height:1.8">
+        右クリック: ノード作成 / 複製（BrowseName 自動連番）/ 削除<br>
+        ツリー内 D&D: ノード移動（循環参照は検証で拒否）
+      </div>
+    </div>
+
+    <!-- 詳細/編集パネル -->
+    <div class="detail">
+      <div class="panel">
+        <h4>ノード詳細 / 編集 — Line01/Motor/Temp</h4>
+        <div class="frow"><label>BrowseName</label><input class="inp" value="Temp"></div>
+        <div class="frow"><label>DisplayName</label><input class="inp" value="温度"></div>
+        <div class="frow"><label>NodeClass</label><select class="inp"><option>Variable</option><option>Property</option><option>Object</option><option>Method</option></select></div>
+        <div class="frow"><label>DataType</label><select class="inp"><option>Double</option><option>Int16</option><option>Boolean</option><option>Structure（A9）</option></select></div>
+        <div class="frow"><label>AccessLevel</label><input class="inp" value="☑ CurrentRead ・ ☑ CurrentWrite"></div>
+        <div class="frow"><label>ValueRank</label><select class="inp"><option>Scalar</option><option>OneDimension</option><option>-2（任意）</option></select></div>
+      </div>
+      <div class="panel">
+        <h4>ドライバ割当（§5.2 / #65 実装済みの同一コンポーネント）</h4>
+        <div class="frow"><label>Device</label><select class="inp"><option>plc-modbus-001 ・ 🟢 接続</option><option>plc-modbus-002 ・ 🔴 再接続中</option></select></div>
+        <div class="frow"><label>RegType / Addr</label><div style="display:flex;gap:6px"><select class="inp"><option>Holding</option><option>Input</option><option>Coil</option></select><input class="inp mono" value="40010"></div></div>
+        <div class="frow"><label>SrcType / Scale</label><div style="display:flex;gap:6px"><select class="inp"><option>Int16</option><option>UInt16</option><option>Float32</option></select><input class="inp mono" value="0.1"></div></div>
+        <div class="frow"><label>Unit / EUI</label><input class="inp mono" value="°C ・ EngineeringUnits = degC"></div>
+      </div>
+      <div class="panel">
+        <h4>表示（glTF）</h4>
+        <div class="frow"><label>Model</label><select class="inp"><option>models/gauge.gltf</option><option>models/motor_a.gltf</option></select></div>
+        <div class="frow"><label>変形</label><input class="inp mono" value="pos [0,0,0] ・ scale [1,1,1] ・ color 品質連動 ☑"></div>
+      </div>
+      <div class="panel">
+        <h4>ライブプレビュー（gRPC ストリーム ・ <100ms）</h4>
+        <div class="live"><b>42.3</b><span>°C</span><span class="badge" style="color:var(--bad)">Bad / Timeout</span><span class="spark">▁▂▃▅▇▆▅▃▂▁ 直近 60s</span></div>
+        <div style="font-size:10.5px;color:var(--dim);margin-top:6px">ノード選択 → 3D 上の設備がハイライト／3D 逆選択も可（§5.2）</div>
+      </div>
+    </div>
+
+    <!-- 3D ビューポート -->
+    <div class="viewport">
+      <div class="vp-hud">
+        シーン: <b>client/UaetherGodot/scenes/Main.tscn</b>（Godot 4.8 実描画）<br>
+        Vulkan Forward+ / RTX 3090 ・ プリミティブ構成（モータ→ポンプ→タンク・配管）<br>
+        次段: glTF 実機モデル読込＋品質連動ハイライト（§5.5.4 PoC）
+      </div>
+      <span class="vp-badge">GODOT 4.8 — 実レンダリング</span>
+      <img class="vp-img" src="godot-plant-render.png" alt="Godot 4.8 で実描画したプラント設備（モータ→ポンプ→タンク）">
+      <div class="vp-legend">
+        <span><span class="dot ok" style="margin-right:5px"></span>Good</span>
+        <span><span class="dot warn" style="margin-right:5px"></span>Warn / Degraded</span>
+        <span><span class="dot bad" style="margin-right:5px"></span>Bad（点滅）</span>
+        <span style="margin-left:auto">Godot（3D）と Web（Babylon 2D）は同一 <b style="color:var(--dim)">ISceneHost</b> + 共通 glTF（§5.5.2）— 納品形態によりどちらかのみ</span>
+      </div>
+    </div>
+
+    <!-- コンテキストメニュー（§5.2） -->
+    <div class="ctx" id="ctx">
+      <div class="ci" onclick="closeCtx();toast('info','ノード作成','NodeClass 選択ダイアログ')">ノード作成<span class="k">F2</span></div>
+      <div class="ci" onclick="closeCtx();toast('info','複製','Temp_002（BrowseName 自動連番）')">複製<span class="k">Ctrl+D</span></div>
+      <div class="ci" onclick="closeCtx();toast('info','移動','D&D も可 — 循環参照は検証で拒否')">移動…</div>
+      <div class="ci" onclick="closeCtx();toast('info','監視','MonitoredItem 追加（サンプル 500ms）')">監視に追加</div>
+      <div class="ci" onclick="closeCtx();dtab(null,'live')">ライブプレビュー表示</div>
+      <div class="ci danger" onclick="closeCtx();toast('warn','削除','子ノード 0 件 — 削除前に確認（監査記録）')">削除<span class="k">Del</span></div>
+    </div>
+    <div class="toasts" id="toasts"></div>
+  </div>
+
+  <!-- 下部ドック -->
+  <div class="dock">
+    <div class="dock-tabs">
+      <div class="dtab on edit-only" data-p="src" onclick="dtab(this,'src')">XML ソース</div>
+      <div class="dtab edit-only" data-p="diff" onclick="dtab(this,'diff')">差分</div>
+      <div class="dtab" data-p="err" onclick="dtab(this,'err')">エラー / 警告（2）</div>
+      <div class="dtab" data-p="audit" onclick="dtab(this,'audit')">監査ログ</div>
+      <div style="margin-left:auto;font-size:10.5px;color:var(--dim)">XML 直接編集 → バックエンド検証 → ツリーと双向同期</div>
+    </div>
+    <div class="dock-body">
+      <div class="dpane on" id="d-src"><div class="xml"><span class="tag">&lt;Variable</span> <span class="attr">browseName</span>=<span class="val">"Temp"</span> <span class="attr">nodeClass</span>=<span class="val">"Variable"</span> <span class="attr">dataType</span>=<span class="val">"Double"</span> <span class="attr">eu</span>=<span class="val">"degC"</span><span class="tag">&gt;</span><br>
+&nbsp;&nbsp;<span class="tag">&lt;Driver</span> <span class="attr">device</span>=<span class="val">"plc-modbus-001"</span> <span class="attr">reg</span>=<span class="val">"HR:40010"</span> <span class="attr">src</span>=<span class="val">"Int16"</span> <span class="attr">scale</span>=<span class="val">"0.1"</span><span class="tag">/&gt;</span><br>
+&nbsp;&nbsp;<span class="tag">&lt;Display</span> <span class="attr">model</span>=<span class="val">"gauge.gltf"</span> <span class="attr">colorByQuality</span>=<span class="val">"true"</span><span class="tag">/&gt;</span><br>
+<span class="tag">&lt;/Variable&gt;</span> <span class="cmt">// ドラッグ選択で双向同期（§5.2）</span></div></div>
+      <div class="dpane" id="d-diff">
+        <table><thead><tr><th>ノード</th><th>属性</th><th>rev 42（サーバー）</th><th>セッション作業コピー</th></tr></thead>
+        <tbody>
+          <tr><td>Motor/Temp</td><td>AccessLevel</td><td>Read</td><td style="color:var(--warn)">Read + Write</td></tr>
+          <tr><td>Motor/Temp</td><td>scale</td><td>0.01</td><td style="color:var(--warn)">0.1</td></tr>
+        </tbody></table>
+      </div>
+      <div class="dpane" id="d-err">
+        <div class="errrow" onclick="toast('warn','エラー行へジャンプ','XML ソースビューの 3 行目へ（§5.2）')"><span class="code">BadConfigInvalid</span> Tank305/Temp: scale 未設定（変換が恒等になる）<span style="color:var(--dim);margin-left:auto">変換 · 3 行目</span></div>
+        <div class="errrow" onclick="toast('warn','エラー行へジャンプ','9 行目へ')"><span class="code">UA0012</span> Motor/RPM: AccessLevel=Write だが DataType=UInt64 は Transform 不可<span style="color:var(--dim);margin-left:auto">TRANSFORM_ON_NON_VARIABLE</span></div>
+        <div style="font-size:10.5px;color:var(--dim);margin-top:8px">クリックで XML 該当行へジャンプ。エラーコードは §5.3.1 の統一モデル（クライアント・サーバー共通）。検証は適用前にバックエンドで実行。</div>
+      </div>
+      <div class="dpane" id="d-audit">
+        <table><thead><tr><th>時刻</th><th>操作</th><th>対象</th><th>詳細</th><th>結果</th></tr></thead>
+        <tbody>
+          <tr><td>12:34:12</td><td>EditNode</td><td>Motor/Temp AccessLevel</td><td>Read → Read+Write</td><td>未適用（作業コピー）</td></tr>
+          <tr><td>12:31:02</td><td>ApplyEdit</td><td>rev 41 → 42</td><td>Valve/Pos scale 修正</td><td><span style="color:var(--accent)">Applied ・ rev 42</span></td></tr>
+        </tbody></table>
+      </div>
+    </div>
+  </div>
+
+  <div class="statusbar">
+    <span>セッション: tanaka（ConfigEdit ☑ / Write ☑ / ScriptEdit ☐）</span>
+    <span id="ctx-label">編集口: 単独 GW 接続モード（セッション・競合管理は簡略版。本来の編集入口は Fleet 側一本化・§5.6.3）</span>
+    <span style="margin-left:auto">値連動レイテンシ <b style="color:var(--accent)">42ms</b>（PoC ゲート &lt;100ms）</span>
+    <span>ビルド: Win x64 Vulkan（Linux / Compatibility 同一コード §5.4）</span>
+  </div>
+</div>
+
+<script>
+  function openCtx(e) {
+    e.preventDefault();
+    const ctx = document.getElementById('ctx');
+    const wrap = e.currentTarget.closest('.workspace');
+    const r = wrap.getBoundingClientRect(), t = e.currentTarget.getBoundingClientRect();
+    ctx.style.left = (t.right - r.left + 4) + 'px'; ctx.style.top = (t.top - r.top) + 'px';
+    ctx.classList.add('open');
+  }
+  function closeCtx() { document.getElementById('ctx').classList.remove('open'); }
+  document.addEventListener('click', e => { if (!e.target.closest('.ctx')) closeCtx(); });
+  function dtab(el, p) {
+    document.querySelectorAll('.dpane').forEach(d => d.classList.remove('on'));
+    document.getElementById('d-' + p).classList.add('on');
+    document.querySelectorAll('.dtab').forEach(t => t.classList.remove('on'));
+    (el || document.querySelector('.dtab[data-p=' + p + ']')).classList.add('on');
+  }
+  const MODES = {
+    view: { ban: '👁 監視 / デジタルツインモード — 編集コンポーネント（詳細パネル・XML・差分）は非表示。値連動と 3D 表示のみ。編集は Fleet Manager から起動（§5.6.3）',
+            label: '編集口: なし（監視のみ。既定の起動形態）' },
+    fleet: { ban: '✎ 編集セッション（Fleet 経由）— Draft → Validated → PendingApproval → Applied / Conflict の完全状態機。Fleet Manager（Godot・§5.6.12）の編集ビューと同一コンポーネント',
+             label: '編集口: Fleet 経由セッション（§5.6.3・完全状態機）' },
+    fb:    { ban: '⚠ 単独 GW 編集（例外経路）— Fleet に接続できない環境のみ。セッション・競合管理は簡略版（§5.2）。監査には "standalone-edit" で記録',
+             label: '編集口: 単独 GW（例外 — セッション・競合管理簡略）' }
+  };
+  var XMLSRC = null;
+  function setMode(m) {
+    document.body.dataset.mode = m;
+    const b = document.getElementById('mban');
+    b.textContent = MODES[m].ban;
+    b.style.background = m === 'fb' ? 'rgba(232,185,62,.12)' : (m === 'fleet' ? 'rgba(76,195,138,.10)' : 'transparent');
+    b.style.color = m === 'fb' ? 'var(--warn)' : (m === 'fleet' ? 'var(--accent)' : 'var(--dim)');
+    document.getElementById('ctx-label').textContent = MODES[m].label;
+    ['view','fleet','fb'].forEach(k => { const el = document.getElementById('m-' + k); el.style.borderColor = (k === m) ? 'var(--accent)' : ''; });
+    document.getElementById('d-src').innerHTML = (m === 'view' ? '' : XMLSRC) + (m === 'view' ? '<span class="cmt">// XML ビューは編集セッションでのみ表示（本モードは非編集）</span>' : '');
+  }
+  function toast(kind, title, msg) {
+    const t = document.createElement('div');
+    t.className = 'toast ' + kind;
+    t.innerHTML = '<b>' + title + '</b><span>' + msg + '</span>';
+    document.getElementById('toasts').appendChild(t);
+    setTimeout(() => t.remove(), 4200);
+  }
+  XMLSRC = document.getElementById('d-src').innerHTML;
+  setMode('view');
+</script>
+</body>
+</html>
